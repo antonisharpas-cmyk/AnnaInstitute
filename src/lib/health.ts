@@ -439,6 +439,16 @@ const NEEDS: { probe: string; what: string; migration: string }[] = [
     migration: "0081",
   },
   {
+    probe: "select papers_expected, no_papers_reason from expenses limit 1",
+    what: "the papers expected on each invoice received",
+    migration: "0093",
+  },
+  {
+    probe: "select expense_payment_id from documents limit 1",
+    what: "several receipts on one payment",
+    migration: "0093",
+  },
+  {
     probe: "select ac_included, ac_wanted, ac_asked_at, ac_answered_at from contracts limit 1",
     what: "air conditioning on each apartment sold",
     migration: "0092",

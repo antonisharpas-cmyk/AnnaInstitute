@@ -41,8 +41,15 @@ export const isSalary = (expense: { direction: string; category: string | null }
 export const expenseStatusTone = (status: string) =>
   status === "PAID" ? "good" : status === "PARTIALLY_PAID" ? "warn" : "neutral";
 
-/** Paid on an invoice we received, but their receipt is not in yet for every payment. A salary has none to wait for. */
-export const RECEIPT_MISSING_SQL = sql`(${expenses.direction} = 'IN' and ${expenses.category} <> 'SALARY' and ${expenses.status} = 'PAID' and exists (select 1 from expense_payments ep where ep.expense_id = ${expenses.id} and ep.receipt_document_id is null))`;
+/**
+ * Paid on an invoice we received, but a receipt it is expected to have is not
+ * in: one for every payment when it has both papers, or its one till receipt.
+ * An invoice expecting no receipt, a salary or a loan say, never waits.
+ */
+export const RECEIPT_MISSING_SQL = sql`(${expenses.direction} = 'IN' and ${expenses.category} <> 'SALARY' and ${expenses.status} = 'PAID' and (
+  (${expenses.papersExpected} = 'BOTH' and exists (select 1 from expense_payments ep where ep.expense_id = ${expenses.id} and not exists (select 1 from documents d where d.expense_payment_id = ep.id)))
+  or (${expenses.papersExpected} = 'RECEIPT_ONLY' and not exists (select 1 from documents d where d.expense_id = ${expenses.id}))
+))`;
 
 export async function listExpenses({
   query = "",

@@ -15,6 +15,11 @@ import RowLink from "@/components/RowLink";
 import Pagination, { paginate } from "@/components/Pagination";
 import Pick from "@/components/Pick";
 import { many } from "@/lib/filters";
+import Disclosure from "@/components/Disclosure";
+import SubmitButton from "@/components/SubmitButton";
+import { PAPERS } from "@/lib/papers";
+import { papersByCategory } from "@/lib/papersDefaults";
+import { savePapersDefaults } from "./actions";
 
 const PER_PAGE = 20;
 
@@ -45,6 +50,7 @@ export default async function InvoicesPage({
   /* Opened from somebody's page: whose invoices these are. */
   const partyShown = party ? (everybody.find((one) => one.value === party)?.name ?? "") : "";
   const ourName = new Map(companies.map((one) => [one.id, one.name]));
+  const papersDefaults = await papersByCategory();
   const oneEleven = companies[0]?.name ?? "One Eleven";
   const money = (cents: number) => formatAmount(cents, locale);
 
@@ -272,6 +278,30 @@ export default async function InvoicesPage({
               of: t("common.of"),
             }}
           />
+        </Card>
+
+        {/* What a new invoice received starts with, for each category: only those papers are ever asked for. */}
+        <Card title={t("invoices.papersDefaultsTitle")}>
+          <Disclosure showLabel={t("common.edit")} hideLabel={t("common.cancel")} tone="secondary">
+            <form action={savePapersDefaults} className="space-y-2" data-papers-defaults>
+              <p className="text-xs text-brand-graphite/60">{t("invoices.papersDefaultsHint")}</p>
+              <ul className="divide-y divide-brand-line rounded border border-brand-line text-sm">
+                {(await optionsFor("expenseCategory", t)).map((one) => (
+                  <li key={one.value} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+                    <span>{one.label}</span>
+                    <select name={`papers_${one.value}`} defaultValue={papersDefaults[one.value] ?? "BOTH"} className="select !w-auto !py-1 !text-xs">
+                      {PAPERS.map((choice) => (
+                        <option key={choice} value={choice}>
+                          {t(`invoices.papers.${choice}` as MessageKey)}
+                        </option>
+                      ))}
+                    </select>
+                  </li>
+                ))}
+              </ul>
+              <SubmitButton className="btn btn-secondary">{t("common.save")}</SubmitButton>
+            </form>
+          </Disclosure>
         </Card>
       </div>
     </>

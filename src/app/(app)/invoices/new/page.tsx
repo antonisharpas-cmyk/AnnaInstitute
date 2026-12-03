@@ -6,6 +6,7 @@ import { optionsFor } from "@/lib/choices";
 import { ourCompanies, partyOptions } from "@/lib/parties";
 import { BackLink, Card, PageHeader } from "@/components/ui";
 import ExpenseForm from "../ExpenseForm";
+import { papersByCategory } from "@/lib/papersDefaults";
 import { createExpense } from "../actions";
 import { invoiceLabels } from "../labels";
 
@@ -36,6 +37,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
             cancelHref="/invoices"
             categories={await optionsFor("expenseCategory", t)}
             labels={invoiceLabels(t)}
+            papersDefaults={await papersByCategory()}
             startWith={parties.some((one) => one.value === from) ? { direction: from.startsWith("CLIENT:") ? "OUT" : "IN", party: from } : undefined}
           />
         </Card>

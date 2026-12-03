@@ -6,6 +6,7 @@ import DateField from "@/components/DateField";
 import SubmitButton from "@/components/SubmitButton";
 import { parseAmount } from "@/lib/money";
 import { shownCode, splitChoice } from "@/lib/choices/lists";
+import { PAPERS, papersOf, type Papers } from "@/lib/papers";
 
 export type ExpenseRecord = {
   direction: string;
@@ -22,6 +23,8 @@ export type ExpenseRecord = {
   dueDate: Date | null;
   notes: string | null;
   issuedDocumentId: string | null;
+  papersExpected?: string | null;
+  noPapersReason?: string | null;
 };
 
 export type SavedLine = {
@@ -235,7 +238,10 @@ export default function ExpenseForm({
   labels,
   lines: savedLines = [],
   startWith,
+  papersDefaults = {},
 }: {
+  /** The papers a new invoice starts with, by category, as the office set them. */
+  papersDefaults?: Record<string, Papers>;
   action: (formData: FormData) => void | Promise<void>;
   expense?: ExpenseRecord;
   /** A new invoice opened from someone's page: we received it from them, and they are already chosen. */
@@ -280,6 +286,16 @@ export default function ExpenseForm({
   const isSalaryCode = (code: string) => splitChoice(code || "OTHER").base === "SALARY";
   const salary = !out && rows.length > 0 && rows.every((row) => isSalaryCode(row.category));
   const lineCategories = out ? categories.filter((option) => !isSalaryCode(option.value)) : categories;
+
+  /*
+   * The papers expected, on an invoice we received. A new one starts with the
+   * default of its first line's category, and follows the category until
+   * somebody picks a choice by hand.
+   */
+  const defaultFor = (code: string): Papers => papersDefaults[code] ?? papersDefaults[splitChoice(code || "OTHER").base] ?? "BOTH";
+  const [papersTouched, setPapersTouched] = useState(Boolean(expense));
+  const [papersPicked, setPapersPicked] = useState<Papers>(expense ? papersOf(expense.papersExpected) : defaultFor(rows[0]?.category ?? ""));
+  const papers: Papers = papersTouched ? papersPicked : defaultFor(rows[0]?.category ?? "");
 
   const sums = rows.reduce(
     (a, row) => {
@@ -536,20 +552,70 @@ export default function ExpenseForm({
       ) : null}
 
       {out ? null : (
+        /* Which papers this one is expected to have: only those are ever asked for. */
+        <fieldset className="rounded border border-brand-line p-3" data-papers-expected>
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-brand-graphite">{labels.papersExpected}</legend>
+          <input type="hidden" name="papersExpected" value={papers} />
+          <div className="grid gap-2 sm:grid-cols-2">
+            {PAPERS.map((one) => (
+              <label
+                key={one}
+                className={`flex cursor-pointer items-start gap-2 rounded border p-2 text-sm ${papers === one ? "border-brand-teal bg-brand-surface" : "border-brand-line"}`}
+              >
+                <input
+                  type="radio"
+                  name="papersChoice"
+                  value={one}
+                  checked={papers === one}
+                  onChange={() => {
+                    setPapersPicked(one);
+                    setPapersTouched(true);
+                  }}
+                  className="mt-0.5"
+                  data-papers={one}
+                />
+                <span>
+                  <span className="font-semibold">{labels[`papers.${one}`]}</span>
+                  <span className="block text-xs text-brand-graphite/60">{labels[`papers.hint.${one}`]}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {papers === "NONE" ? (
+            <div className="mt-2 max-w-md">
+              <label className="label" htmlFor="noPapersReason">
+                {labels.noPapersReason}
+              </label>
+              <input
+                id="noPapersReason"
+                name="noPapersReason"
+                required
+                defaultValue={expense?.noPapersReason ?? (salary ? "Salary" : "")}
+                placeholder={labels.noPapersReasonHint}
+                className="input"
+              />
+            </div>
+          ) : null}
+        </fieldset>
+      )}
+
+      {out ? null : (
         <div>
           <label className="label" htmlFor="files">
-            {salary ? labels.payslip : labels.theirInvoice}
+            {salary ? labels.payslip : papers === "RECEIPT_ONLY" ? labels.theirReceiptOnly : labels.theirInvoice}
           </label>
           <input
             id="files"
             name="files"
             type="file"
             multiple
-            required={!expense && !salary}
+            required={!expense && !salary && papers !== "NONE"}
             accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,image/*"
             className="input !py-1.5 text-xs"
           />
-          <p className="mt-1 text-xs text-brand-graphite/60">{salary ? labels.payslipNote : labels.theirInvoiceNote}</p>
+          <p className="mt-1 text-xs text-brand-graphite/60">
+            {salary ? labels.payslipNote : papers === "RECEIPT_ONLY" ? labels.theirReceiptOnlyNote : labels.theirInvoiceNote}
+          </p>
         </div>
       )}
 

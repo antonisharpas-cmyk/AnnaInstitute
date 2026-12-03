@@ -6,6 +6,8 @@ import { documents, expenses, issuedDocuments, projects } from "@/db/schema";
 import { getTranslator, type MessageKey } from "@/i18n";
 import { formatAmount, toCents } from "@/lib/money";
 import { expenseStatusTone, isSalary } from "@/lib/expenses";
+import { expectsPaymentReceipt, papersOf } from "@/lib/papers";
+import { papersByCategory } from "@/lib/papersDefaults";
 import { titleWithExtension } from "@/lib/fileLabels";
 import { BackLink, Card, Empty, PageHeader, Pill, Stat } from "@/components/ui";
 import DateField from "@/components/DateField";
@@ -66,7 +68,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const paidCents = toCents(expense.paidAmount);
   const owedCents = Math.max(0, totalCents - paidCents);
   const salary = isSalary(expense);
-  const missing = receiptMissing(expense.direction, expense.status, payments, expense.category);
+  /* Their receipts, by the payment each was filed on: a payment can have many, Meta's daily ones say. */
+  const receiptsByPayment = new Map<string, typeof files>();
+  for (const file of files) {
+    if (!file.expensePaymentId) continue;
+    receiptsByPayment.set(file.expensePaymentId, [...(receiptsByPayment.get(file.expensePaymentId) ?? []), file]);
+  }
+  const papers = papersOf(expense.papersExpected);
+  const wantsReceipts = !out && !salary && expectsPaymentReceipt(papers);
+  const missing = receiptMissing(expense, payments, (paymentId) => receiptsByPayment.get(paymentId)?.length ?? 0, files.length);
   const fromName = out ? ourName : party.name;
   const toName = out ? party.name : ourName;
   const href = partyHref(party.kind, party.id);
@@ -127,7 +137,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   <tbody>
                     {[...payments].reverse().map((payment) => {
                       const ours = ourReceipts.find((one) => one.id === payment.issuedDocumentId);
-                      const theirs = payment.receiptDocumentId ? fileById.get(payment.receiptDocumentId) : null;
+                      /* Every receipt filed on this payment; an older one filed before there could be several is its first. */
+                      const legacy = payment.receiptDocumentId ? fileById.get(payment.receiptDocumentId) : null;
+                      const theirs = receiptsByPayment.get(payment.id) ?? (legacy ? [legacy] : []);
                       return (
                         <tr key={payment.id}>
                           <td className="ctr nowrap text-xs">{day(payment.paidOn)}</td>
@@ -162,13 +174,33 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                               ) : (
                                 <span className="text-brand-graphite/60">{t("invoices.beforeReceipts")}</span>
                               )
-                            ) : theirs ? (
-                              <a href={`/api/files/${theirs.id}`} target="_blank" rel="noreferrer" className="font-semibold text-brand-teal-dark hover:underline">
-                                {titleWithExtension(theirs)}
-                              </a>
+                            ) : theirs.length > 0 ? (
+                              <div className="space-y-0.5" data-their-receipts={theirs.length}>
+                                {theirs.map((one) => (
+                                  <a key={one.id} href={`/api/files/${one.id}`} target="_blank" rel="noreferrer" className="block font-semibold text-brand-teal-dark hover:underline">
+                                    {titleWithExtension(one)}
+                                  </a>
+                                ))}
+                                {wantsReceipts ? (
+                                  <form action={uploadTheirReceipt.bind(null, id, payment.id)} className="mt-1 flex flex-wrap items-center gap-1" data-more-receipts>
+                                    <input name="receipt" type="file" multiple required accept=".pdf,image/*" className="input !w-auto !py-0.5 text-xs" />
+                                    <button type="submit" className="btn btn-secondary !px-2 !py-0.5 !text-xs">
+                                      {t("invoices.addReceipts")}
+                                    </button>
+                                  </form>
+                                ) : null}
+                              </div>
                             ) : salary ? (
                               <span className="text-brand-graphite/60" data-salary-no-receipt>
                                 {t("invoices.salaryNoReceipt")}
+                              </span>
+                            ) : !wantsReceipts ? (
+                              <span className="text-brand-graphite/60" data-no-receipt-expected>
+                                {papers === "RECEIPT_ONLY"
+                                  ? t("invoices.papers.receiptIsThePaper")
+                                  : papers === "NONE"
+                                    ? `${t("invoices.papers.NONE")}${expense.noPapersReason ? `: ${expense.noPapersReason}` : ""}`
+                                    : t("invoices.papers.noReceiptExpected")}
                               </span>
                             ) : (
                               <>
@@ -179,7 +211,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                               ) : null}
                               <form action={uploadTheirReceipt.bind(null, id, payment.id)} className="space-y-1" data-their-receipt-form>
                                 <span className="block font-semibold text-[color:var(--color-negative)]">{t("invoices.receiptMissing")}</span>
-                                <input name="receipt" type="file" required accept=".pdf,image/*" className="input !py-1 text-xs" />
+                                <input name="receipt" type="file" multiple required accept=".pdf,image/*" className="input !py-1 text-xs" />
                                 <button type="submit" className="btn btn-secondary !px-2 !py-0.5 !text-xs">
                                   {t("invoices.uploadTheirReceipt")}
                                 </button>
@@ -209,7 +241,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 data-record-payment
               >
                 <p className="text-sm font-semibold">{out ? t("invoices.recordReceived") : t("invoices.recordPaid")}</p>
-                {salary ? null : (
+                {salary || (!out && !wantsReceipts) ? null : (
                   <p className="text-xs text-brand-graphite/60">
                     {out
                       ? party.email
@@ -248,16 +280,17 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     <input id="payReference" name="reference" className="input" />
                   </div>
                 </div>
-                {out || salary ? null : (
+                {!wantsReceipts ? null : (
                   <div>
                     <label className="label" htmlFor="receipt">
                       {t("invoices.theirReceipt")}
                     </label>
-                    <input id="receipt" name="receipt" type="file" accept=".pdf,image/*" className="input !py-1.5 text-xs" />
+                    <input id="receipt" name="receipt" type="file" multiple accept=".pdf,image/*" className="input !py-1.5 text-xs" />
+                    <p className="mt-1 text-xs text-brand-graphite/60">{t("invoices.receiptsHint")}</p>
                   </div>
                 )}
                 {/* Paid without their receipt: they are told and asked for it, unless the office unticks it. */}
-                {!out && !salary && party.email ? (
+                {wantsReceipts && party.email ? (
                   <label className="flex items-start gap-2 text-sm" data-email-paid>
                     <input type="checkbox" name="emailPaid" defaultChecked className="mt-0.5" />
                     <span>
@@ -286,6 +319,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 current: lines[0] ? (lines[0].categoryChoice ?? lines[0].category) : null,
               })}
               labels={invoiceLabels(t)}
+              papersDefaults={await papersByCategory()}
             />
           </Card>
 

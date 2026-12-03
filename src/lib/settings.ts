@@ -81,6 +81,8 @@ export const DEFAULTS = {
   "accountant.emails": "{}",
   /* From when the invoice reminders count: invoices sent before it are never chased by themselves. */
   "invoiceReminders.since": "",
+  /* The papers a new invoice received starts with, by its category, as JSON: { "FUEL": "RECEIPT_ONLY" }. */
+  "invoices.papersByCategory": "",
 } as const;
 
 export type SettingKey = keyof typeof DEFAULTS;

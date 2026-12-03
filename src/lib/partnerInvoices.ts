@@ -1,4 +1,5 @@
 import "server-only";
+import { papersOf } from "@/lib/papers";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { documents, expenseLines, expensePayments, expenses, issuedDocuments, projects } from "@/db/schema";
@@ -128,14 +129,21 @@ export async function settle(expenseId: string): Promise<void> {
     .where(eq(expenses.id, expenseId));
 }
 
-/** Whether an invoice we received is paid but still waits for a receipt. A salary has none to wait for. */
+/**
+ * Whether an invoice we received is paid but still waits for a receipt, by
+ * the papers it is expected to have. A salary or a loan has none to wait for.
+ */
 export function receiptMissing(
-  direction: string,
-  status: string,
-  payments: { receiptDocumentId: string | null }[],
-  category?: string | null,
+  expense: { direction: string; status: string; category?: string | null; papersExpected?: string | null },
+  payments: { id: string }[],
+  receiptsOf: (paymentId: string) => number,
+  filesOnInvoice: number,
 ): boolean {
-  return direction === "IN" && category !== "SALARY" && status === "PAID" && payments.some((one) => !one.receiptDocumentId);
+  if (expense.direction !== "IN" || expense.category === "SALARY" || expense.status !== "PAID") return false;
+  const papers = papersOf(expense.papersExpected);
+  if (papers === "RECEIPT_ONLY") return filesOnInvoice === 0;
+  if (papers !== "BOTH") return false;
+  return payments.some((one) => receiptsOf(one.id) === 0);
 }
 
 const rateOf = (line: Pick<InvoiceLine, "vatRate" | "netAmount" | "vatAmount">) => {

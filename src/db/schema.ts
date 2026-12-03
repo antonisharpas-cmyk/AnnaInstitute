@@ -921,11 +921,14 @@ export const documents = pgTable("documents", {
   constructorId: text("constructor_id"),
   /** The agreement signed with an agent. */
   agentId: text("agent_id").references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
+  /** Their receipt for one payment on an invoice we received; a payment can have any number. */
+  expensePaymentId: text("expense_payment_id").references((): AnyPgColumn => expensePayments.id, { onDelete: "set null" }),
   createdAt: created(),
 }, (table) => ({
   byPartnerOffer: index("documents_partner_offer_idx").on(table.partnerOfferId),
   byConstructor: index("documents_constructor_idx").on(table.constructorId),
   byAgent: index("documents_agent_idx").on(table.agentId),
+  byExpensePayment: index("documents_expense_payment_idx").on(table.expensePaymentId),
 }));
 
 /**
@@ -1632,6 +1635,14 @@ export const expenses = pgTable("expenses", {
   partyId: text("party_id"),
   partyEmail: text("party_email"),
   partyAddress: text("party_address"),
+  /**
+   * The papers an invoice we received is expected to have: BOTH, their invoice
+   * and their receipt; RECEIPT_ONLY, a till receipt that is both, fuel say;
+   * INVOICE_ONLY, a bill paid by direct debit; NONE, a loan or a bank charge,
+   * with the reason. Only the papers expected are ever chased.
+   */
+  papersExpected: text("papers_expected").default("BOTH").notNull(),
+  noPapersReason: text("no_papers_reason"),
   /** Recorded while the office was entering its history: no papers, letters or alerts are expected of it. */
   history: boolean("history").default(false).notNull(),
   createdAt: created(),

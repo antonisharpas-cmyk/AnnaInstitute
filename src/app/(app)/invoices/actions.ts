@@ -22,6 +22,8 @@ import {
 import { asOurCompanyId, partyOf, splitParty } from "@/lib/parties";
 import { removeDocument, storeDocument, storeDocuments } from "@/lib/uploads";
 import { EXPENSE_CATEGORIES, isSalary, type ExpenseCategory } from "@/lib/expenses";
+import { expectsPaymentReceipt, papersOf, PAPERS, type Papers } from "@/lib/papers";
+import { savePapersByCategory } from "@/lib/papersDefaults";
 import { recordingHistory } from "@/lib/history";
 
 /**
@@ -116,6 +118,12 @@ async function read(formData: FormData) {
     /* Lines all for one development still say which: the invoice's own. */
     projectId: linesProjects.length === 1 ? linesProjects[0] : null,
     notes: String(formData.get("notes") ?? "").trim() || null,
+    /* The papers expected, on an invoice we received; one we issue is ours, so always both. */
+    papersExpected: direction === "IN" ? papersOf(String(formData.get("papersExpected") ?? "")) : "BOTH",
+    noPapersReason:
+      direction === "IN" && papersOf(String(formData.get("papersExpected") ?? "")) === "NONE"
+        ? String(formData.get("noPapersReason") ?? "").trim() || null
+        : null,
     lines,
   };
 }
@@ -172,9 +180,13 @@ export async function createExpense(formData: FormData) {
         : "Choose who the invoice is from."
       : lines.length === 0
         ? "Add at least one line with an amount."
-        : parsed.direction === "IN" && files.length === 0 && !history && !salary
-          ? "Upload the invoice they sent us."
-          : null;
+        : parsed.direction === "IN" && files.length === 0 && !history && !salary && parsed.papersExpected !== "NONE"
+          ? parsed.papersExpected === "RECEIPT_ONLY"
+            ? "Upload their receipt."
+            : "Upload the invoice they sent us."
+          : parsed.direction === "IN" && parsed.papersExpected === "NONE" && !parsed.noPapersReason
+            ? "Say why there are no papers, a loan say."
+            : null;
   if (problem) {
     await flash(`said.invoiceNotSaved|${problem}`, "bad");
     revalidatePath("/invoices/new");
@@ -193,7 +205,9 @@ export async function createExpense(formData: FormData) {
       files,
       title: salary
         ? `Payslip, ${parsed.supplier}`
-        : parsed.reference
+        : parsed.papersExpected === "RECEIPT_ONLY"
+          ? `Receipt from ${parsed.supplier}`
+          : parsed.reference
           ? `Invoice ${parsed.reference} from ${parsed.supplier}`
           : `Invoice from ${parsed.supplier}`,
       category: "OTHER",
@@ -406,17 +420,8 @@ export async function recordExpensePayment(expenseId: string, formData: FormData
     revalidatePath(`/invoices/${expenseId}`);
     return;
   }
-  const [file] = filesIn(formData, "receipt");
-  let receiptDocumentId: string | null = null;
-  if (file) {
-    receiptDocumentId = await storeDocument({
-      file,
-      title: `Receipt from ${expense.supplier}${expense.reference ? ` for invoice ${expense.reference}` : ""}`,
-      category: "RECEIPT",
-      attachTo: { expenseId },
-      user,
-    });
-  }
+  /* Their receipts, as many as came: Meta's daily ones say, chosen together. */
+  const receiptFiles = expectsPaymentReceipt(expense.papersExpected) ? filesIn(formData, "receipt") : [];
   const history = expense.history || (await recordingHistory());
   const [paid] = await db
     .insert(expensePayments)
@@ -427,29 +432,39 @@ export async function recordExpensePayment(expenseId: string, formData: FormData
       method: typed.method,
       methodOther: typed.methodOther,
       reference: typed.reference,
-      receiptDocumentId,
       recordedByEmail: user.email,
       history,
     })
     .returning({ id: expensePayments.id });
+  const receiptDocumentId = await fileReceipts(expense, paid.id, receiptFiles, user);
   await settle(expenseId);
   /* Paid without their receipt: tell them it is paid and ask for it, when the box is left ticked. */
   const askReceipt =
-    !receiptDocumentId && !history && !isSalary(expense) && String(formData.get("emailPaid") ?? "") === "on";
+    !receiptDocumentId &&
+    !history &&
+    !isSalary(expense) &&
+    expectsPaymentReceipt(expense.papersExpected) &&
+    String(formData.get("emailPaid") ?? "") === "on";
   const asked = askReceipt ? await emailPaidAskReceipt(expenseId, paid.id) : null;
   await recordAudit({
     action: "expense.paid",
     entity: "expense",
     entityId: expenseId,
-    detail: `${fromCents(typed.amountCents)} paid${receiptDocumentId ? ", with their receipt" : ", their receipt to come"}`,
+    detail: `${fromCents(typed.amountCents)} paid${
+      receiptDocumentId ? `, with ${receiptFiles.length > 1 ? `${receiptFiles.length} receipts` : "their receipt"}` : expectsPaymentReceipt(expense.papersExpected) ? ", their receipt to come" : ""
+    }`,
     userId: user.id,
     userEmail: user.email,
   });
   await flash(
     `said.paymentSaved|${
       receiptDocumentId
-        ? "Their receipt is filed with it."
-        : asked
+        ? receiptFiles.length > 1
+          ? `${receiptFiles.length} receipts are filed with it.`
+          : "Their receipt is filed with it."
+        : !expectsPaymentReceipt(expense.papersExpected)
+          ? "No receipt is expected for it."
+          : asked
           ? asked.status === "SENT"
             ? `${asked.to} was told it is paid and asked for the receipt.`
             : `Upload their receipt when it comes. The email asking for it did not go: ${asked.detail}`
@@ -461,7 +476,36 @@ export async function recordExpensePayment(expenseId: string, formData: FormData
   revalidatePath("/invoices");
 }
 
-/** Their receipt for a payment we made, when it comes. */
+/**
+ * Their receipts for one payment, filed on it, as many as there are. The
+ * payment keeps the first as its own, as it always has, for anything that
+ * reads one.
+ */
+async function fileReceipts(
+  expense: { id: string; supplier: string; reference: string | null },
+  paymentId: string,
+  files: File[],
+  user: Awaited<ReturnType<typeof requireUser>>,
+): Promise<string | null> {
+  if (files.length === 0) return null;
+  const ids: string[] = [];
+  for (const [n, file] of files.entries()) {
+    const id = await storeDocument({
+      file,
+      title: `Receipt from ${expense.supplier}${expense.reference ? ` for invoice ${expense.reference}` : ""}${files.length > 1 ? ` ${n + 1}` : ""}`,
+      category: "RECEIPT",
+      /* On the invoice as well as the payment, so its files and the accountant's pack find them. */
+      attachTo: { expenseId: expense.id, expensePaymentId: paymentId },
+      user,
+    });
+    ids.push(id);
+  }
+  const [payment] = await db.select({ receiptDocumentId: expensePayments.receiptDocumentId }).from(expensePayments).where(eq(expensePayments.id, paymentId)).limit(1);
+  if (payment && !payment.receiptDocumentId) await db.update(expensePayments).set({ receiptDocumentId: ids[0] }).where(eq(expensePayments.id, paymentId));
+  return ids[0];
+}
+
+/** Their receipts for a payment we made, when they come: one or many at once. */
 export async function uploadTheirReceipt(expenseId: string, paymentId: string, formData: FormData) {
   const user = await requireUser(["ADMIN"]);
   const [row] = await db
@@ -470,25 +514,18 @@ export async function uploadTheirReceipt(expenseId: string, paymentId: string, f
     .innerJoin(expenses, eq(expenses.id, expensePayments.expenseId))
     .where(and(eq(expensePayments.id, paymentId), eq(expensePayments.expenseId, expenseId)))
     .limit(1);
-  const [file] = filesIn(formData, "receipt");
-  if (!row || !file) {
+  const files = filesIn(formData, "receipt");
+  if (!row || files.length === 0) {
     await flash("said.chooseAFile", "bad");
     revalidatePath(`/invoices/${expenseId}`);
     return;
   }
-  const documentId = await storeDocument({
-    file,
-    title: `Receipt from ${row.expense.supplier}${row.expense.reference ? ` for invoice ${row.expense.reference}` : ""}`,
-    category: "RECEIPT",
-    attachTo: { expenseId },
-    user,
-  });
-  await db.update(expensePayments).set({ receiptDocumentId: documentId }).where(eq(expensePayments.id, paymentId));
+  await fileReceipts(row.expense, paymentId, files, user);
   await recordAudit({
     action: "expense.receipt",
     entity: "expense",
     entityId: expenseId,
-    detail: `their receipt for ${row.payment.amount} filed`,
+    detail: `${files.length > 1 ? `${files.length} receipts` : "their receipt"} for ${row.payment.amount} filed`,
     userId: user.id,
     userEmail: user.email,
   });
@@ -525,7 +562,10 @@ export async function deleteExpensePayment(expenseId: string, paymentId: string)
     .limit(1);
   if (!payment) return;
   await voidIncomeReceipt(payment.issuedDocumentId, "The payment was taken off");
-  if (payment.receiptDocumentId) await removeDocument(payment.receiptDocumentId, user);
+  /* Every receipt filed on it goes with it. */
+  const receipts = await db.select({ id: documents.id }).from(documents).where(eq(documents.expensePaymentId, paymentId));
+  for (const one of receipts) await removeDocument(one.id, user);
+  if (payment.receiptDocumentId && !receipts.some((one) => one.id === payment.receiptDocumentId)) await removeDocument(payment.receiptDocumentId, user);
   await db.delete(expensePayments).where(eq(expensePayments.id, paymentId));
   await settle(expenseId);
   await recordAudit({
@@ -582,4 +622,19 @@ export async function deleteExpense(expenseId: string) {
 
   revalidatePath("/invoices");
   redirect("/invoices");
+}
+
+/** The papers a new invoice starts with, for each category, from the card on the invoices page. */
+export async function savePapersDefaults(formData: FormData) {
+  const user = await requireUser(["ADMIN"]);
+  const values: Record<string, Papers> = {};
+  for (const [key, value] of formData.entries()) {
+    if (!key.startsWith("papers_")) continue;
+    const typed = String(value);
+    if ((PAPERS as readonly string[]).includes(typed)) values[key.slice("papers_".length)] = typed as Papers;
+  }
+  await savePapersByCategory(values);
+  await recordAudit({ action: "invoices.papersDefaults", entity: "settings", detail: JSON.stringify(values), userId: user.id, userEmail: user.email });
+  await flash("said.saved");
+  revalidatePath("/invoices");
 }

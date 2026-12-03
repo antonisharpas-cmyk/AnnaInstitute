@@ -43,6 +43,7 @@ export type AttachTo = {
   partnerOfferId?: string | null;
   constructorId?: string | null;
   agentId?: string | null;
+  expensePaymentId?: string | null;
 };
 
 /** Save one uploaded file and create its document record. */
@@ -76,6 +77,7 @@ export async function storeDocument(options: {
       partnerOfferId: options.attachTo.partnerOfferId ?? null,
       constructorId: options.attachTo.constructorId ?? null,
       agentId: options.attachTo.agentId ?? null,
+      expensePaymentId: options.attachTo.expensePaymentId ?? null,
       uploadedById: options.user.id,
     })
     .returning({ id: documents.id });

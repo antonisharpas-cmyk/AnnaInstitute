@@ -42,6 +42,13 @@ const FOLDER: Record<PackGroup, string> = {
   refundAck: "Refund acknowledgements",
 };
 
+/** The papers an invoice received has, in the list, where they are not the usual two. */
+const PAPERS_WORD: Record<string, string> = {
+  RECEIPT_ONLY: "Receipt only",
+  INVOICE_ONLY: "Invoice only, no receipt",
+  NONE: "No papers",
+};
+
 const KIND_WORD: Record<PackGroup, string> = {
   invoice: "Invoice",
   receipt: "Receipt",
@@ -265,7 +272,10 @@ export async function monthPapers(month: string): Promise<PackItem[]> {
       number: one.reference ?? "",
       date: new Date(one.issueDate ?? one.createdAt).toISOString(),
       party: one.supplier,
-      about: [whatFor(one, words), one.description].filter(Boolean).join(", "),
+      /* Which papers it has, said where it is not both, so a missing receipt is never wondered about. */
+      about: [whatFor(one, words), one.description, PAPERS_WORD[one.papersExpected] ? `${PAPERS_WORD[one.papersExpected]}${one.papersExpected === "NONE" && one.noPapersReason ? `: ${one.noPapersReason}` : ""}` : null]
+        .filter(Boolean)
+        .join(", "),
       netCents: toCents(one.netAmount),
       vatCents: toCents(one.vatAmount),
       totalCents: toCents(one.totalAmount),

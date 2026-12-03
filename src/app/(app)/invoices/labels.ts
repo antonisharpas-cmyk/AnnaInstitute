@@ -58,6 +58,19 @@ const KEYS = [
   "theirInvoiceNote",
   "payslip",
   "payslipNote",
+  "papersExpected",
+  "papers.BOTH",
+  "papers.RECEIPT_ONLY",
+  "papers.INVOICE_ONLY",
+  "papers.NONE",
+  "papers.hint.BOTH",
+  "papers.hint.RECEIPT_ONLY",
+  "papers.hint.INVOICE_ONLY",
+  "papers.hint.NONE",
+  "noPapersReason",
+  "noPapersReasonHint",
+  "theirReceiptOnly",
+  "theirReceiptOnlyNote",
 ] as const;
 
 /** The words on the company invoice form, in one place for both pages. */

@@ -1,4 +1,5 @@
 import "server-only";
+import { expectsInvoice, expectsPaymentReceipt, papersOf } from "@/lib/papers";
 import { cache } from "react";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
@@ -355,10 +356,11 @@ async function buyerPapers(): Promise<AttentionItem[]> {
  */
 async function companyPapers(): Promise<AttentionItem[]> {
   const rows = await run(sql`
-    select e.id, e.supplier, e.reference, e.direction, e.category, e.issue_date, e.created_at, e.total_amount,
+    select e.id, e.supplier, e.reference, e.direction, e.category, e.papers_expected, e.issue_date, e.created_at, e.total_amount,
            exists (select 1 from documents d where d.expense_id = e.id) as has_paper,
            e.issued_document_id is not null as issued,
-           exists (select 1 from expense_payments ep where ep.expense_id = e.id and ep.receipt_document_id is null and not ep.history) as their_receipt_missing,
+           exists (select 1 from expense_payments ep where ep.expense_id = e.id and not ep.history
+                   and not exists (select 1 from documents d where d.expense_payment_id = ep.id)) as their_receipt_missing,
            exists (select 1 from expense_payments ep where ep.expense_id = e.id and ep.issued_document_id is null and not ep.history) as our_receipt_missing
     from expenses e
     where not e.history
@@ -370,9 +372,14 @@ async function companyPapers(): Promise<AttentionItem[]> {
       if (!r.issued) flags.push("att.flag.notIssued");
       if (r.our_receipt_missing) flags.push("att.flag.receiptNotIssued");
     } else if (r.category !== "SALARY") {
-      /* A salary comes with no invoice and no receipt; its payslip is optional. */
-      if (!r.has_paper) flags.push("att.flag.invoice");
-      if (r.their_receipt_missing) flags.push("att.flag.receipt");
+      /* Only the papers it is expected to have: a salary or a loan none, a till receipt its one paper, a direct debit its invoice. */
+      const papers = papersOf(str(r.papers_expected));
+      if (papers === "RECEIPT_ONLY") {
+        if (!r.has_paper) flags.push("att.flag.receipt");
+      } else {
+        if (expectsInvoice(papers) && !r.has_paper) flags.push("att.flag.invoice");
+        if (expectsPaymentReceipt(papers) && r.their_receipt_missing) flags.push("att.flag.receipt");
+      }
     }
     if (flags.length === 0) continue;
     out.push({
