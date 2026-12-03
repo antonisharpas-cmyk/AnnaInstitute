@@ -22,7 +22,7 @@ export type TemplateChoice = {
 
 export type GroupCounts = { clients: number; agents: number; subowners: number; leads?: number; partners?: number };
 
-/** One person to tick; tags mark the clients who want appliances or air conditioning. */
+/** One person to tick; tags mark the clients with an apartment without air conditioning, or who want it. */
 export type PickChoice = { id: string; label: string; hint: string; tags?: string[] };
 
 /** A buyer, with the developments and apartments they hold as "project:<id>" and "unit:<id>". */
@@ -457,7 +457,7 @@ export default function CampaignForm({
             choices={clientChoices}
             labels={{ all: `${labels.clientsAll} (${clientChoices.length})`, chosen: labels.clientsChosen, picked: labels.leadsPicked, search: labels.leadsSearch }}
             quick={[
-              { tag: "appliances", label: labels.tickAppliances },
+              { tag: "acNotIncluded", label: labels.tickAcNotIncluded },
               { tag: "airCondition", label: labels.tickAirCondition },
             ]}
           />

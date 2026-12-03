@@ -292,6 +292,28 @@ export default async function ContractPage({ params }: { params: Promise<{ id: s
               </dd>
             </div>
 
+            {contract.kind === "SALE" ? (
+              <div data-contract-ac>
+                {/* Air conditioning in the price, and the buyer's answer where it is not. */}
+                <dt className="label">{t("contracts.acIncluded")}</dt>
+                <dd className="text-sm font-semibold">
+                  {contract.acIncluded === "YES"
+                    ? t("clients.ac.included")
+                    : contract.acIncluded === "NO"
+                      ? `${t("clients.ac.notIncluded")}${
+                          contract.acWanted === "YES"
+                            ? `. ${t("clients.ac.wants")}`
+                            : contract.acWanted === "NO"
+                              ? `. ${t("clients.ac.doesNotWant")}`
+                              : contract.acWanted === "UNDECIDED"
+                                ? `. ${t("clients.wish.undecided")}`
+                                : ""
+                        }`
+                      : t("clients.ac.notSet")}
+                </dd>
+              </div>
+            ) : null}
+
             {contract.kind === "LAND_EXCHANGE" && contract.contractValue ? (
               <div>
                 {/* What the deed states, when that is its own figure. */}

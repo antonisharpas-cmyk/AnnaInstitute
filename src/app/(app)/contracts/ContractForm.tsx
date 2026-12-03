@@ -38,6 +38,8 @@ type ContractRecord = {
   commissionRate?: string | null;
   commissionFixed?: string | null;
   noCommission?: boolean;
+  /** Air conditioning in the price: YES, NO, or empty until somebody says. */
+  acIncluded?: string | null;
 };
 
 const day = (value: Date | null | undefined) =>
@@ -423,6 +425,20 @@ export default function ContractForm({
           />
           {vatLocked ? <p className="mt-1 text-xs text-brand-graphite/60">{labels.vatLocked}</p> : null}
         </div>
+
+        {kind === "SALE" ? (
+          /* Air conditioning is a term of each apartment sold: in its price or not. */
+          <div>
+            <label className="label" htmlFor="acIncluded">
+              {labels.acIncluded}
+            </label>
+            <select id="acIncluded" name="acIncluded" defaultValue={contract?.acIncluded ?? ""} className="select" data-ac-included>
+              <option value="">{labels.acNotSet}</option>
+              <option value="YES">{labels.acYes}</option>
+              <option value="NO">{labels.acNo}</option>
+            </select>
+          </div>
+        ) : null}
 
         {editing ? (
           <div>

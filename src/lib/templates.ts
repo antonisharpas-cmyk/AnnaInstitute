@@ -892,6 +892,91 @@ One Eleven`,
     toSubowners: false,
   },
   {
+    /* Sent by a person, with the button on the client's page, never by itself. */
+    key: "ac_question",
+    isAutomatic: true,
+    name: "Air conditioning, the question to the buyer",
+    description:
+      "Goes when you press Ask about air conditioning on a client's page. It lists their apartments whose price does not include air conditioning, each with a Yes and a No button, and their answer is written on the apartment by itself. It never goes by itself.",
+    subject: "Air conditioning for your apartment",
+    body: `Dear {{title}} {{first_name}},
+
+We hope this email finds you well.
+
+Air conditioning is not included in the price of the apartment below. Would you like us to arrange it? Please choose Yes or No, and our team will contact you with the details.
+
+{{apartments}}
+
+Kind Regards,
+One Eleven`,
+    bodyWhatsapp: "",
+    subjectEl: "",
+    bodyEl: "",
+    bodyWhatsappEl: "",
+    toClients: true,
+    toAgents: false,
+    toSubowners: false,
+  },
+  {
+    /* Sent by a person, with the button on the client's page, never by itself. */
+    key: "partner_referral",
+    isAutomatic: true,
+    name: "A buyer's details, to Studio Bagno or Ocriam",
+    description:
+      "Goes when you press Send to Studio Bagno or Send to Ocriam on a client's page, to every person of that company in Partners, with the second buyer copied in. It gives the buyer's details and every apartment they bought, and asks the partner to tell us the day and time of the appointment so somebody from our team can come.",
+    subject: "New client for {{partner}}: {{name}}",
+    body: `Dear {{partner}} team,
+
+We would like to introduce our client to you, so you can contact them and arrange an appointment for {{what}}.
+
+Client: {{name}}
+Phone: {{phone}}
+Email: {{email}}{{co_buyer}}
+
+They have bought:
+{{apartments}}
+
+Once an appointment is booked, please let us know the day and time by replying to this email, so a member of our team can attend.
+
+Kind Regards,
+One Eleven`,
+    bodyWhatsapp: "",
+    subjectEl: "",
+    bodyEl: "",
+    bodyWhatsappEl: "",
+    toClients: false,
+    toAgents: false,
+    toSubowners: false,
+  },
+  {
+    /* Goes with the one above, on the same button. */
+    key: "partner_referral_client",
+    isAutomatic: true,
+    name: "To the buyer, that their details went to Studio Bagno or Ocriam",
+    description:
+      "Goes to the buyer, with the second buyer copied in, on the same button that sends their details to Studio Bagno or Ocriam. It tells them the partner will call to arrange an appointment.",
+    subject: "{{partner}} will contact you",
+    body: `Dear {{title}} {{first_name}},
+
+We hope this email finds you well.
+
+We have passed your contact details to our partner {{partner}}, who will call you shortly to arrange an appointment for {{what}}.
+
+{{apartments}}
+
+A member of our team will join you at the appointment.
+
+Kind Regards,
+One Eleven`,
+    bodyWhatsapp: "",
+    subjectEl: "",
+    bodyEl: "",
+    bodyWhatsappEl: "",
+    toClients: true,
+    toAgents: false,
+    toSubowners: false,
+  },
+  {
     /* Sent by a person, with the button on the lead's page, never by itself. */
     key: "lead_reminder",
     isAutomatic: true,
@@ -1266,6 +1351,9 @@ export const AUTOMATIC_KEYS = [
   "birthday",
   "lead_reminder",
   "agent_follow_up",
+  "ac_question",
+  "partner_referral",
+  "partner_referral_client",
 ] as const;
 
 export type AutomaticKey = (typeof AUTOMATIC_KEYS)[number];

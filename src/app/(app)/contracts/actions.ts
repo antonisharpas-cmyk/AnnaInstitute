@@ -350,6 +350,12 @@ async function takeUnit(unitId: string | undefined, clientId: string, start: "NE
     .where(eq(units.id, unitId));
 }
 
+/** Air conditioning in the price, as the form says it: YES, NO or not said. */
+const acFrom = (formData: FormData) => {
+  const typed = String(formData.get("acIncluded") ?? "");
+  return typed === "YES" || typed === "NO" ? typed : null;
+};
+
 /**
  * The apartment's price is whatever its contract says it went for.
  *
@@ -469,6 +475,8 @@ export async function createContract(
       vatRate: rate.toFixed(3),
       /* What the deed says, when that is its own number. */
       contractValue: parsed.contractValue ? fromCents(toCents(parsed.contractValue)) : null,
+      /* Air conditioning in the price, on a sale; a land exchange has none. */
+      acIncluded: parsed.kind === "SALE" ? acFrom(formData) : null,
       /* Only a land exchange carries a plot and a share, and choosing a sale
          afterwards clears them rather than leaving them to be found later. */
       plotDescription:
@@ -594,6 +602,8 @@ export async function updateContract(
       vatRate: rate.toFixed(3),
       /* What the deed says, when that is its own number. */
       contractValue: parsed.contractValue ? fromCents(toCents(parsed.contractValue)) : null,
+      /* Air conditioning in the price, on a sale; a land exchange has none. */
+      acIncluded: parsed.kind === "SALE" ? acFrom(formData) : null,
       /* Only a land exchange carries a plot and a share, and choosing a sale
          afterwards clears them rather than leaving them to be found later. */
       plotDescription:

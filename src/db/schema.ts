@@ -588,6 +588,16 @@ export const contracts = pgTable("contracts", {
    * the CRM: the agent stays on the record and nothing is ever owed for it.
    */
   noCommission: boolean("no_commission").default(false).notNull(),
+  /**
+   * Air conditioning on this apartment: YES when its price includes it, NO
+   * when it does not, empty until the office says. Where it is not included
+   * the buyer is asked, and their answer is kept beside it: YES, NO or
+   * UNDECIDED, with when they were asked and when they answered.
+   */
+  acIncluded: text("ac_included"),
+  acWanted: text("ac_wanted"),
+  acAskedAt: timestamp("ac_asked_at", { withTimezone: true }),
+  acAnsweredAt: timestamp("ac_answered_at", { withTimezone: true }),
   contractDate: timestamp("contract_date", { withTimezone: true }),
   /** A sale, or land given in exchange for apartments. */
   kind: contractKindEnum("kind").default("SALE").notNull(),
@@ -1862,6 +1872,29 @@ export const partners = pgTable("partners", {
   createdAt: created(),
   updatedAt: updated(),
 });
+
+/**
+ * A client's details sent to one of the showrooms, Studio Bagno or Ocriam, so
+ * they call the client to book a visit. Written each time the button is
+ * pressed: when, to which addresses, and whether the client was told.
+ */
+export const partnerReferrals = pgTable(
+  "partner_referrals",
+  {
+    id: id(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    /** BATHROOMS_TILES for Studio Bagno, TIMBER for Ocriam: the same words as their appointments. */
+    showroom: text("showroom").notNull(),
+    partnerEmails: text("partner_emails"),
+    sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
+    sentByEmail: text("sent_by_email"),
+    clientEmailedAt: timestamp("client_emailed_at", { withTimezone: true }),
+    error: text("error"),
+  },
+  (table) => ({ byClient: index("partner_referrals_client_idx").on(table.clientId) }),
+);
 
 /**
  * What a partner offered: an item, its price, and its pictures or PDFs (kept

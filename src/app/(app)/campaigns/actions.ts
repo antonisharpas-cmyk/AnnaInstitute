@@ -6,7 +6,7 @@ import { aboutFromChoices } from "@/lib/campaignAbout";
 import { campaignWays, type CampaignWay } from "@/lib/agentWay";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   agents,
@@ -14,6 +14,7 @@ import {
   campaignDocuments,
   campaigns,
   clients,
+  contracts,
   emailTemplates,
   messages,
   shareLinks,
@@ -277,9 +278,9 @@ export async function audienceFor(groups: CampaignGroups) {
     leadId?: string | null;
     partnerId?: string | null;
     group: "CLIENTS" | "AGENTS" | "SUBOWNERS" | "LEADS" | "BUYERS" | "PARTNERS";
-    /** A client's wishes, YES, NO or UNDECIDED, for choosing who a campaign goes to. */
-    wantsAppliances?: string | null;
-    wantsAirCondition?: string | null;
+    /** Air conditioning on a client's apartments: one without it in the price, and one they want it for. */
+    acNotIncluded?: boolean;
+    acWanted?: boolean;
     /** A partner's kind of work, for choosing them. */
     category?: string;
     /** An agent's own choice of how campaigns reach them: EMAIL, SMS or BOTH. */
@@ -302,6 +303,22 @@ export async function audienceFor(groups: CampaignGroups) {
       )
       .orderBy(asc(clients.lastName));
 
+    /* Air conditioning is on each apartment sold; a client counts when any of theirs does. */
+    const acRows =
+      rows.length > 0
+        ? await db
+            .select({ clientId: contracts.clientId, acIncluded: contracts.acIncluded, acWanted: contracts.acWanted })
+            .from(contracts)
+            .where(and(inArray(contracts.clientId, rows.map((c) => c.id)), eq(contracts.kind, "SALE"), ne(contracts.status, "CANCELLED")))
+        : [];
+    const acOf = (clientId: string) => {
+      const theirs = acRows.filter((one) => one.clientId === clientId);
+      return {
+        acNotIncluded: theirs.some((one) => one.acIncluded === "NO"),
+        acWanted: theirs.some((one) => one.acIncluded === "NO" && one.acWanted === "YES"),
+      };
+    };
+
     for (const c of rows) {
       people.push({
         name: `${c.firstName} ${c.lastName}`.trim(),
@@ -314,8 +331,7 @@ export async function audienceFor(groups: CampaignGroups) {
         subownerId: null,
         group: "CLIENTS",
         textChannel: c.textChannel,
-        wantsAppliances: c.wantsAppliances,
-        wantsAirCondition: c.wantsAirCondition,
+        ...acOf(c.id),
       });
     }
   }

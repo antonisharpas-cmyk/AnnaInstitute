@@ -18,6 +18,8 @@ import { splitChoice } from "@/lib/choices/lists";
 import { cleanBirthDate, emailList } from "@/lib/buyers";
 import { titleFrom } from "@/lib/titles";
 import { textChannelOf } from "@/lib/textChannel";
+import { sendAcQuestion, sendToShowroom, SHOWROOMS, type Showroom } from "@/lib/clientExtras";
+import { getTranslator, type MessageKey } from "@/i18n";
 
 const clientSchema = z.object({
   firstName: z.string().min(1),
@@ -1110,20 +1112,60 @@ const wish = (value: FormDataEntryValue | null) => {
   return typed === "YES" || typed === "NO" || typed === "UNDECIDED" ? typed : null;
 };
 
-/** What the client wants with the apartment: appliances and air conditioning. */
-export async function setClientWishes(clientId: string, formData: FormData) {
+/**
+ * Air conditioning on each of the client's apartments: included in the price
+ * or not, and the buyer's answer where it is not. One form for every
+ * apartment on the card, a pair of choices each.
+ */
+export async function setApartmentAc(clientId: string, formData: FormData) {
   const user = await requireUser(["ADMIN"]);
-  const wantsAppliances = wish(formData.get("wantsAppliances"));
-  const wantsAirCondition = wish(formData.get("wantsAirCondition"));
-  await db.update(clients).set({ wantsAppliances, wantsAirCondition, updatedAt: new Date() }).where(eq(clients.id, clientId));
-  await recordAudit({
-    action: "client.wishes",
-    entity: "client",
-    entityId: clientId,
-    detail: `appliances ${wantsAppliances ?? "not asked"}, air conditioning ${wantsAirCondition ?? "not asked"}`,
-    userId: user.id,
-    userEmail: user.email,
-  });
+  const theirs = await db
+    .select({ id: contracts.id, acIncluded: contracts.acIncluded, acWanted: contracts.acWanted })
+    .from(contracts)
+    .where(eq(contracts.clientId, clientId));
+  const said: string[] = [];
+  for (const one of theirs) {
+    if (!formData.has(`acIncluded_${one.id}`)) continue;
+    const typed = String(formData.get(`acIncluded_${one.id}`) ?? "");
+    const acIncluded = typed === "YES" || typed === "NO" ? typed : null;
+    /* Included in the price leaves nothing to ask, so an answer from before goes. */
+    const acWanted = acIncluded === "YES" ? null : wish(formData.get(`acWanted_${one.id}`));
+    if (acIncluded === one.acIncluded && acWanted === one.acWanted) continue;
+    await db
+      .update(contracts)
+      .set({
+        acIncluded,
+        acWanted,
+        ...(acWanted !== one.acWanted ? { acAnsweredAt: acWanted && acWanted !== "UNDECIDED" ? new Date() : null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(contracts.id, one.id));
+    said.push(`${one.id}: included ${acIncluded ?? "not set"}, wants ${acWanted ?? "not asked"}`);
+  }
+  if (said.length > 0) {
+    await recordAudit({ action: "client.ac", entity: "client", entityId: clientId, detail: said.join("; "), userId: user.id, userEmail: user.email });
+  }
   await flash("said.saved");
+  revalidatePath(`/clients/${clientId}`);
+}
+
+/** The air conditioning question to the buyer, from the button on the card. */
+export async function askAboutAc(clientId: string) {
+  const user = await requireUser(["ADMIN"]);
+  const result = await sendAcQuestion(clientId);
+  await recordAudit({ action: "client.acAsked", entity: "client", entityId: clientId, detail: result.said, userId: user.id, userEmail: user.email });
+  await flash(`${result.ok ? "said.acAsked" : "said.acNotAsked"}|${result.said}`, result.ok ? "good" : "bad");
+  revalidatePath(`/clients/${clientId}`);
+}
+
+/** The buyer's details to Studio Bagno or Ocriam, and a word to the buyer, from the button on the card. */
+export async function sendClientToShowroom(clientId: string, showroom: string) {
+  const user = await requireUser(["ADMIN"]);
+  if (!(SHOWROOMS as readonly string[]).includes(showroom)) return;
+  const { t } = await getTranslator();
+  const label = t(`appointments.type.${showroom}` as MessageKey);
+  const result = await sendToShowroom(clientId, showroom as Showroom, label, user.email);
+  await recordAudit({ action: "client.showroom", entity: "client", entityId: clientId, detail: `${label}: ${result.said}`, userId: user.id, userEmail: user.email });
+  await flash(`${result.ok ? "said.showroomSent" : "said.showroomNotSent"}|${label} ${result.said}`, result.ok ? "good" : "bad");
   revalidatePath(`/clients/${clientId}`);
 }

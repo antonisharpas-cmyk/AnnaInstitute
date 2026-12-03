@@ -84,14 +84,39 @@ function buttonHtml(button: LetterButton): string {
 }
 
 /**
+ * Questions the reader answers with a click: a line each, an apartment say,
+ * with its buttons beside it, Yes and No.
+ */
+export type LetterChoice = { title: string; buttons: LetterButton[] };
+
+function choicesHtml(choices: LetterChoice[]): string {
+  const small = (button: LetterButton, first: boolean) =>
+    `<a href="${escapeHtml(button.url)}" style="${LETTER_FONT};display:inline-block;background:${first ? "#3D8397" : "#ffffff"};color:${first ? "#ffffff" : "#3D8397"};border:1px solid #3D8397;text-decoration:none;font-weight:bold;padding:7px 18px;border-radius:4px;margin-right:8px">${escapeHtml(button.label)}</a>`;
+  return choices
+    .map(
+      (choice) =>
+        `<p style="${LETTER_FONT};margin:16px 0 6px;font-weight:bold">${escapeHtml(choice.title)}</p><p style="margin:0 0 12px">${choice.buttons.map((one, i) => small(one, i === 0)).join("")}</p>`,
+    )
+    .join("");
+}
+
+/**
  * A letter's text as the email's HTML, the same for every letter the CRM sends.
  * The mark at the end is where the One Eleven signature goes when it is sent.
  */
-export function letterHtml(body: string, button?: LetterButton): string {
-  return `<div style="${LETTER_FONT};line-height:1.45;color:#121111">${withLinks(escapeHtml(body))
-    .split("\n")
-    .join("<br>")}</div>${button ? buttonHtml(button) : ""}${SIGNATURE_MARK}`;
+export function letterHtml(body: string, button?: LetterButton, choices?: LetterChoice[]): string {
+  const words = (text: string) => withLinks(escapeHtml(text)).split("\n").join("<br>");
+  const open = `<div style="${LETTER_FONT};line-height:1.45;color:#121111">`;
+  /* Where the letter says so, the questions sit inside it, before the closing words. */
+  if (choices?.length && body.includes(CHOICES_MARK)) {
+    const [before, after] = body.split(CHOICES_MARK);
+    return `${open}${words(before)}</div>${choicesHtml(choices)}${open}${words(after.replace(/^\n+/, ""))}</div>${button ? buttonHtml(button) : ""}${SIGNATURE_MARK}`;
+  }
+  return `${open}${words(body)}</div>${choices?.length ? choicesHtml(choices) : ""}${button ? buttonHtml(button) : ""}${SIGNATURE_MARK}`;
 }
+
+/** Put in a letter's text where its questions go, the buttons and all. */
+export const CHOICES_MARK = "[[choices]]";
 
 export async function sendAndRecord(options: {
   campaignId?: string | null;
@@ -107,6 +132,8 @@ export async function sendAndRecord(options: {
   cc?: string[];
   /** Email only: a button under the words, the campaign's files say. The text version carries the address. */
   button?: LetterButton;
+  /** Email only: questions answered with a click, a line each with its buttons. */
+  choices?: LetterChoice[];
 }): Promise<SendResult & { messageId: string }> {
   const { channel, recipient } = options;
   const to = addressFor(channel, recipient);
@@ -161,8 +188,15 @@ export async function sendAndRecord(options: {
   }
 
   const button = channel === "EMAIL" ? options.button : undefined;
-  let html = letterHtml(options.body, button);
-  let body = button ? `${options.body}\n\n${button.label}: ${button.url}` : options.body;
+  const choices = channel === "EMAIL" ? (options.choices ?? []) : [];
+  let html = letterHtml(options.body, button, choices);
+  const choicesText = choices.map((choice) => `${choice.title}\n${choice.buttons.map((one) => `${one.label}: ${one.url}`).join("\n")}`).join("\n\n");
+  let body = options.body.includes(CHOICES_MARK)
+    ? options.body.replace(CHOICES_MARK, choicesText)
+    : choicesText
+      ? `${options.body}\n\n${choicesText}`
+      : options.body;
+  if (button) body = `${body}\n\n${button.label}: ${button.url}`;
 
   if (options.withOptOut && (recipient.clientId || recipient.leadId)) {
     if (channel === "EMAIL") {

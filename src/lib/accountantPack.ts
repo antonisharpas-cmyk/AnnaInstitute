@@ -11,6 +11,7 @@ import { readSetting, writeSetting } from "@/lib/settings";
 import { makeZip, type ZipEntry } from "@/lib/zip";
 import { makeXlsx } from "@/lib/xlsx";
 import { sendAndRecord } from "@/lib/messaging";
+import { keepPack } from "@/lib/packLinks";
 import { emailList } from "@/lib/buyers";
 import { ownCategoryWords, whatFor } from "@/lib/partnerInvoices";
 import { ourCompanies } from "@/lib/parties";
@@ -153,6 +154,29 @@ export function lastMonth(): string {
 }
 
 const clean = (name: string) => name.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim() || "Company";
+
+/**
+ * A name cut to a length Windows can unzip.
+ *
+ * Windows' own Extract All gives up when a file's whole path passes 260
+ * characters, and that path is the Downloads folder, the ZIP's own name, the
+ * company, the kind of paper and the file, all together. So each part is kept
+ * short, the end of a file name, its extension, always kept.
+ */
+function short(name: string, max: number): string {
+  if (name.length <= max) return name;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 6 ? name.slice(dot) : "";
+  return `${name.slice(0, max - ext.length).trim()}${ext}`;
+}
+
+/** The months in a few words for the ZIP's name: "2026-01", or "2026-01 to 2026-06". */
+function monthsShort(months: string[]): string {
+  const sorted = [...monthsFrom(months)].sort();
+  if (sorted.length === 0) return "";
+  if (sorted.length === 1) return sorted[0];
+  return `${sorted[0]} to ${sorted[sorted.length - 1]}`;
+}
 const day = (d: Date) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 
 function read(snapshot: string): Partial<IssuedSnapshot> {
@@ -393,16 +417,28 @@ export async function buildPack(months: string[], keys: string[], companyName = 
   const entries: ZipEntry[] = [];
   const rows: (string | number)[][] = [];
   const missing: string[] = [];
+  /* Two files cut to the same short name are told apart, so neither overwrites the other. */
+  const taken = new Set<string>();
+  const unique = (path: string) => {
+    let out = path;
+    for (let n = 2; taken.has(out.toLowerCase()); n++) {
+      const dot = path.lastIndexOf(".");
+      out = dot > path.lastIndexOf("/") ? `${path.slice(0, dot)} (${n})${path.slice(dot)}` : `${path} (${n})`;
+    }
+    taken.add(out.toLowerCase());
+    return out;
+  };
 
   for (const item of items) {
-    const folder = `${clean(item.company)}/${FOLDER[item.group]}`;
+    const folder = `${short(clean(item.company), 40)}/${FOLDER[item.group]}`;
     const placed: string[] = [];
     if (item.key.startsWith("i:")) {
       const [paper] = await db.select().from(issuedDocuments).where(eq(issuedDocuments.id, item.key.slice(2))).limit(1);
       const file = paper ? await paperAttachment(paper) : null;
       if (file) {
-        entries.push({ name: `${folder}/${file.filename}`, data: file.content, at: new Date(item.date) });
-        placed.push(`${folder}/${file.filename}`);
+        const name = unique(`${folder}/${short(clean(file.filename), 80)}`);
+        entries.push({ name, data: file.content, at: new Date(item.date) });
+        placed.push(name);
       }
     } else {
       /* A refund's acknowledgement: the signed copy when it is in, the one drawn up otherwise. */
@@ -427,9 +463,9 @@ export async function buildPack(months: string[], keys: string[], companyName = 
       for (const doc of docs) {
         const content = await readDocument(doc.id);
         if (!content) continue;
-        const name = clean(`${item.party} ${item.number}`.trim()) + ` ${clean(doc.originalName || doc.title)}`;
-        entries.push({ name: `${folder}/${name}`, data: content, at: new Date(item.date) });
-        placed.push(`${folder}/${name}`);
+        const name = unique(`${folder}/${short(clean(`${item.party} ${item.number}`.trim()) + ` ${clean(doc.originalName || doc.title)}`, 80)}`);
+        entries.push({ name, data: content, at: new Date(item.date) });
+        placed.push(name);
       }
     }
     if (placed.length === 0) missing.push(`${KIND_WORD[item.group]} ${item.number}`.trim());
@@ -454,11 +490,12 @@ export async function buildPack(months: string[], keys: string[], companyName = 
     rows,
     [34, 20, 10, 12, 30, 40, 13, 11, 13, 10, 60],
   );
-  entries.unshift({ name: `List of papers, ${label}.xlsx`, data: list });
+  entries.unshift({ name: `List of papers ${monthsShort(months)}.xlsx`, data: list });
 
   return {
     zip: makeZip(entries),
-    filename: `${companyName || "One Eleven"} papers, ${label}.zip`.replace(/[\\/:*?"<>|]/g, " "),
+    /* Short, because Windows unzips into a folder of the same name, and that folder is part of every path inside. */
+    filename: `${short(clean(companyName || "One Eleven"), 30)} papers ${monthsShort(months)}.zip`,
     label,
     count: items.length,
     missing,
@@ -483,19 +520,22 @@ export async function emailPack(options: {
   const chosen = options.companyId === null || options.companyId === undefined ? null : (await ourCompanies()).find((one) => one.id === options.companyId) ?? null;
   const pack = await buildPack(options.months, options.keys, chosen?.name ?? "");
   if (pack.count === 0) return { ok: false, detail: "Tick at least one paper." };
-  if (pack.zip.length > MAX_EMAIL_BYTES) {
-    return {
-      ok: false,
-      detail: `The ZIP is ${Math.round(pack.zip.length / 1048576)} MB, too large for one email. Download it and send it another way, or send it in two goes.`,
-    };
-  }
+  /*
+   * Too large to attach: the ZIP is kept on the server for thirty days and the
+   * email carries a link to download it instead, so it still goes in one go.
+   */
+  const tooLarge = pack.zip.length > MAX_EMAIL_BYTES;
+  const link = tooLarge ? await keepPack(pack.zip, pack.filename) : null;
+  const linkUntil = link ? link.until.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
 
   const company = await readSetting("company.name");
   const lines = pack.counts.filter((one) => one.n > 0).map((one) => `${FOLDER[one.group]}: ${one.n}`);
   const body = [
     "Dear accountant,",
     "",
-    `Attached are the papers of ${pack.label}, in one ZIP: a folder for each company, and inside it a folder for each kind of paper. The Excel list at the top of the ZIP names every one, with its amounts.`,
+    link
+      ? `The papers of ${pack.label} are in one ZIP of ${Math.round(pack.zip.length / 1048576)} MB, too large to attach, so please download it with the button below. The link works until ${linkUntil}. Inside is a folder for each company, and in it a folder for each kind of paper. The Excel list at the top of the ZIP names every one, with its amounts.`
+      : `Attached are the papers of ${pack.label}, in one ZIP: a folder for each company, and inside it a folder for each kind of paper. The Excel list at the top of the ZIP names every one, with its amounts.`,
     "",
     ...lines,
     ...(options.note?.trim() ? ["", options.note.trim()] : []),
@@ -512,7 +552,9 @@ export async function emailPack(options: {
     subject: `${chosen?.name || company}: papers for ${pack.label}`,
     body,
     withOptOut: false,
-    attachments: [{ filename: pack.filename, content: pack.zip, contentType: "application/zip" }],
+    ...(link
+      ? { button: { label: "Download the papers", url: link.url } }
+      : { attachments: [{ filename: pack.filename, content: pack.zip, contentType: "application/zip" }] }),
   });
 
   const { recordAudit } = await import("@/lib/audit");
@@ -520,12 +562,18 @@ export async function emailPack(options: {
     action: "accountant.pack",
     entity: "settings",
     entityId: monthsFrom(options.months).join(","),
-    detail: `${chosen ? `${chosen.name}, ` : ""}${pack.count} papers to ${addresses.join(", ")}: ${result.status}${result.error ? `, ${result.error}` : ""}`,
+    detail: `${chosen ? `${chosen.name}, ` : ""}${pack.count} papers to ${addresses.join(", ")}${link ? ", as a download link" : ""}: ${result.status}${result.error ? `, ${result.error}` : ""}`,
     userId: options.who.id,
     userEmail: options.who.email,
   });
 
-  if (result.status === "SENT") return { ok: true, detail: `Sent to ${addresses.join(", ")}: ${pack.count} papers, ${Math.max(1, Math.round(pack.zip.length / 1024))} KB.` };
+  if (result.status === "SENT")
+    return {
+      ok: true,
+      detail: link
+        ? `Sent to ${addresses.join(", ")}: ${pack.count} papers, ${Math.round(pack.zip.length / 1048576)} MB, as a download link that works until ${linkUntil}.`
+        : `Sent to ${addresses.join(", ")}: ${pack.count} papers, ${Math.max(1, Math.round(pack.zip.length / 1024))} KB.`,
+    };
   if (result.status === "SIMULATED") return { ok: false, detail: result.error ?? "Email is not set up, so nothing was sent." };
   return { ok: false, detail: result.error ?? "It did not go." };
 }

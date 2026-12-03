@@ -439,6 +439,16 @@ const NEEDS: { probe: string; what: string; migration: string }[] = [
     migration: "0081",
   },
   {
+    probe: "select ac_included, ac_wanted, ac_asked_at, ac_answered_at from contracts limit 1",
+    what: "air conditioning on each apartment sold",
+    migration: "0092",
+  },
+  {
+    probe: "select showroom from partner_referrals limit 1",
+    what: "a client's details sent to Studio Bagno or Ocriam",
+    migration: "0092",
+  },
+  {
     probe: "select no_commission from contracts limit 1",
     what: "a sale with no commission, and cash taken out of the CRM",
     migration: "0091",

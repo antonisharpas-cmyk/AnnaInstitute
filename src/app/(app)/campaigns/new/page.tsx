@@ -86,11 +86,11 @@ export default async function NewCampaignPage({
     agentChannel: r.agentChannel,
   }));
   /* The clients with consent and the companies, to choose from one by one. */
-  /* A client's wishes go in the line, so typing "air conditioning" finds those who want it. */
+  /* Air conditioning goes in the line, so typing "air conditioning" finds those it concerns. */
   const wishWords = (r: (typeof everyone)[number]) =>
     [
-      r.wantsAppliances === "YES" ? t("campaigns.wantsAppliances") : null,
-      r.wantsAirCondition === "YES" ? t("campaigns.wantsAirCondition") : null,
+      r.acWanted ? t("campaigns.wantsAirCondition") : null,
+      r.acNotIncluded && !r.acWanted ? t("campaigns.acNotIncluded") : null,
     ].filter(Boolean);
   const clientChoices = everyone
     .filter((r) => r.group === "CLIENTS" && r.clientId)
@@ -98,7 +98,7 @@ export default async function NewCampaignPage({
       id: r.clientId as string,
       label: r.name,
       hint: [...wishWords(r), r.email, r.phone].filter(Boolean).join(" . "),
-      tags: [r.wantsAppliances === "YES" ? "appliances" : null, r.wantsAirCondition === "YES" ? "airCondition" : null].filter(
+      tags: [r.acNotIncluded ? "acNotIncluded" : null, r.acWanted ? "airCondition" : null].filter(
         (one): one is string => Boolean(one),
       ),
     }));
@@ -268,7 +268,7 @@ export default async function NewCampaignPage({
               partnersAll: t("campaigns.partnersAll"),
               partnersChosen: t("campaigns.partnersChosen"),
               partnersSearch: t("campaigns.partnersSearch"),
-              tickAppliances: t("campaigns.tickAppliances"),
+              tickAcNotIncluded: t("campaigns.tickAcNotIncluded"),
               tickAirCondition: t("campaigns.tickAirCondition"),
               leadsChosen: t("campaigns.leadsChosen"),
               leadsSearch: t("campaigns.leadsSearch"),

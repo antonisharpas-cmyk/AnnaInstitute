@@ -4,7 +4,8 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { db } from "@/db";
 import { projects, units } from "@/db/schema";
 import { formatAmount } from "@/lib/money";
-import { LETTER_FONT, letterHtml } from "@/lib/messaging";
+import { CHOICES_MARK, LETTER_FONT, letterHtml } from "@/lib/messaging";
+import { appUrl } from "@/lib/unsubscribe";
 import { sendEmail, type EmailAttachment } from "@/lib/messaging/email";
 import { fill } from "@/lib/automaticEmails";
 import { AUTOMATIC_KEYS, templateByKey, type AutomaticKey } from "@/lib/templates";
@@ -119,6 +120,8 @@ export async function sendTestLetter(key: TestKey, to: string): Promise<{ ok: bo
   let body = "";
   let html: string | null = null;
   let attachments: EmailAttachment[] = [];
+  /* The apartment the air conditioning question's buttons are for, in the test. */
+  let exampleApartment = "";
 
   if ((AUTOMATIC_KEYS as readonly string[]).includes(key)) {
     const template = await templateByKey(key);
@@ -186,6 +189,16 @@ export async function sendTestLetter(key: TestKey, to: string): Promise<{ ok: bo
       values.invoice_number = "0001";
       values.stage = "Completion of the Tiling";
       values.amount = money(37500);
+    }
+    if (key === "ac_question" || key === "partner_referral" || key === "partner_referral_client") {
+      values.apartments = `${place.project}, apartment ${place.unit}`;
+      exampleApartment = values.apartments;
+      if (key === "ac_question") values.apartments = CHOICES_MARK;
+      values.partner = "Studio Bagno";
+      values.what = "the choice of tiles and bathroom fittings";
+      values.phone = "+357 99 123456";
+      values.email = "maria.georgiou@example.com";
+      values.co_buyer = "\n\nSecond buyer: Andreas Georgiou\nPhone: +357 99 654321\nEmail: andreas.georgiou@example.com";
     }
     if (key === "agent_commission") {
       values.first_name = "Andreas";
@@ -347,8 +360,21 @@ export async function sendTestLetter(key: TestKey, to: string): Promise<{ ok: bo
   const result = await sendEmail({
     to,
     subject: `[Test] ${subject}`,
-    text,
-    html: html ? `<p style="${LETTER_FONT}"><em>${intro.replace(/</g, "&lt;")}</em></p>${html}` : letterHtml(text),
+    text: text.replace(CHOICES_MARK, exampleApartment),
+    html: html
+      ? `<p style="${LETTER_FONT}"><em>${intro.replace(/</g, "&lt;")}</em></p>${html}`
+      : key === "ac_question"
+        ? /* The buttons as the buyer sees them; in a test they lead to a page that says the link is an example. */
+          letterHtml(text, undefined, [
+            {
+              title: exampleApartment,
+              buttons: [
+                { label: "Yes, I want air conditioning", url: `${appUrl()}/ac?c=example&a=YES&t=example` },
+                { label: "No, thank you", url: `${appUrl()}/ac?c=example&a=NO&t=example` },
+              ],
+            },
+          ])
+        : letterHtml(text),
     attachments,
     pastTheSwitch: true,
   });
