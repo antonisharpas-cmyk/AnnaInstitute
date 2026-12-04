@@ -107,6 +107,11 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
                       <Link href={`/partners/${row.id}`} className="font-semibold hover:underline" data-open>
                         {row.name}
                       </Link>
+                      {row.getsClientDetails ? (
+                        <span className="mt-1 block">
+                          <Pill tone="good">{t("partners.getsClientDetailsShort")}</Pill>
+                        </span>
+                      ) : null}
                     </td>
                     <td>{row.company ?? ""}</td>
                     <td className="nowrap">

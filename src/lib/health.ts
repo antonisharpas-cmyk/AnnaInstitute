@@ -449,6 +449,11 @@ const NEEDS: { probe: string; what: string; migration: string }[] = [
     migration: "0093",
   },
   {
+    probe: "select gets_client_details from partners limit 1",
+    what: "who at the showrooms receives the buyers' details",
+    migration: "0094",
+  },
+  {
     probe: "select ac_included, ac_wanted, ac_asked_at, ac_answered_at from contracts limit 1",
     what: "air conditioning on each apartment sold",
     migration: "0092",

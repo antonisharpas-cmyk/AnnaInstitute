@@ -652,6 +652,13 @@
       "when": 1795641147383,
       "tag": "0093_papers_expected",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1795727547383,
+      "tag": "0094_partner_client_details",
+      "breakpoints": true
     }
   ]
 }

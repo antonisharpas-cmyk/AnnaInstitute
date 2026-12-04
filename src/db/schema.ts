@@ -1880,6 +1880,8 @@ export const partners = pgTable("partners", {
   /** A Google Maps link to their showroom or office. */
   locationUrl: text("location_url"),
   notes: text("notes"),
+  /** At Studio Bagno (Bathrooms) or Ocriam (Kitchens): this person receives the buyers' details from the client page. */
+  getsClientDetails: boolean("gets_client_details").notNull().default(false),
   createdAt: created(),
   updatedAt: updated(),
 });

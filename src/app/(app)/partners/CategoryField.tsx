@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SHOWROOM_CATEGORIES } from "@/lib/showrooms";
 
 /**
  * The partner's category, and under Others the kind of partner, typed.
@@ -13,12 +14,23 @@ export default function CategoryField({
   categories,
   defaultCategory,
   defaultOther,
+  defaultGetsClientDetails = false,
   labels,
 }: {
   categories: { value: string; label: string }[];
   defaultCategory: string;
   defaultOther: string;
-  labels: { category: string; pick: string; other: string; otherHint: string; otherPlaceholder: string };
+  defaultGetsClientDetails?: boolean;
+  labels: {
+    category: string;
+    pick: string;
+    other: string;
+    otherHint: string;
+    otherPlaceholder: string;
+    /** Under Bathrooms and Kitchens only: the tick that sends this person the buyers' details. */
+    getsClientDetails?: Record<string, string>;
+    getsClientDetailsHint?: string;
+  };
 }) {
   const [category, setCategory] = useState(defaultCategory);
   return (
@@ -61,6 +73,15 @@ export default function CategoryField({
             maxLength={80}
           />
           <p className="mt-1 text-xs text-brand-graphite/60">{labels.otherHint}</p>
+        </div>
+      ) : null}
+      {labels.getsClientDetails && SHOWROOM_CATEGORIES.includes(category) ? (
+        <div className="sm:col-span-2" data-gets-client-details>
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="getsClientDetails" defaultChecked={defaultGetsClientDetails} className="h-4 w-4" />
+            {labels.getsClientDetails[category]}
+          </label>
+          {labels.getsClientDetailsHint ? <p className="mt-1 text-xs text-brand-graphite/60">{labels.getsClientDetailsHint}</p> : null}
         </div>
       ) : null}
     </>

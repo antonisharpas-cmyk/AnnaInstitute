@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
 import { flash } from "@/lib/flash";
 import { isAllowed } from "@/lib/choices";
+import { SHOWROOM_CATEGORIES } from "@/lib/showrooms";
 import { fromCents, parseAmount } from "@/lib/money";
 import { removeDocument, storeDocument } from "@/lib/uploads";
 
@@ -29,6 +30,9 @@ async function read(formData: FormData) {
     mobile: typed(formData, "mobile"),
     locationUrl: link(typed(formData, "locationUrl")),
     notes: typed(formData, "notes"),
+    /* Only a Bathrooms or Kitchens partner can receive the buyers' details. */
+    getsClientDetails:
+      formData.get("getsClientDetails") === "on" && SHOWROOM_CATEGORIES.includes(String(formData.get("category") ?? "").trim()),
   };
   if (!values.name) return { error: "partners.needName" as const, values };
   if (!values.category || !(await isAllowed("partnerCategory", values.category))) return { error: "partners.needCategory" as const, values };

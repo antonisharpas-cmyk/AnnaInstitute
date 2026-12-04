@@ -14,6 +14,7 @@ type PartnerRecord = {
   mobile: string | null;
   locationUrl?: string | null;
   notes: string | null;
+  getsClientDetails?: boolean;
 };
 
 /** The one form for a partner, new or changed. */
@@ -49,12 +50,18 @@ export default function PartnerForm({
           categories={categories}
           defaultCategory={partner?.category ?? defaultCategory ?? ""}
           defaultOther={partner?.categoryOther ?? ""}
+          defaultGetsClientDetails={partner?.getsClientDetails ?? false}
           labels={{
             category: t("partners.categoryLabel"),
             pick: t("partners.pickCategory"),
             other: t("partners.otherKind"),
             otherHint: t("partners.otherKindHint"),
             otherPlaceholder: t("partners.otherKindPlaceholder"),
+            getsClientDetails: {
+              BATHROOMS: t("partners.getsClientDetails").replace("{showroom}", t("appointments.type.BATHROOMS_TILES")),
+              KITCHENS: t("partners.getsClientDetails").replace("{showroom}", t("appointments.type.TIMBER")),
+            },
+            getsClientDetailsHint: t("partners.getsClientDetailsHint"),
           }}
         />
         <div>

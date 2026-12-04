@@ -9,6 +9,7 @@ import { fill } from "@/lib/automaticEmails";
 import { appUrl } from "@/lib/unsubscribe";
 import { titleWord } from "@/lib/titles";
 import { emailList, hasSecondBuyer, secondName } from "@/lib/buyers";
+import { CATEGORY_OF_SHOWROOM } from "@/lib/showrooms";
 
 /*
  * Two things the office does for a buyer after the sale, each on a button on
@@ -18,9 +19,9 @@ import { emailList, hasSecondBuyer, secondName } from "@/lib/buyers";
  * it does not, one email asks the buyer, with a Yes and a No for each of those
  * apartments, and the answer is written on the apartment by itself.
  *
- * The showrooms: the buyer's details go to Studio Bagno or Ocriam, every
- * person of that company in Partners, so they call to book a visit, and the
- * buyer is told in the same click.
+ * The showrooms: the buyer's details go to Studio Bagno or Ocriam, to the
+ * people ticked to receive them in Partners, so they call to book a visit, and
+ * the buyer is told in the same click.
  */
 
 export const SHOWROOMS = ["BATHROOMS_TILES", "TIMBER"] as const;
@@ -159,20 +160,17 @@ export async function sendAcQuestion(clientId: string): Promise<{ ok: boolean; s
    Studio Bagno and Ocriam
    --------------------------------------------------------------------------- */
 
-const plain = (value: string | null | undefined) =>
-  (value ?? "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9α-ω]+/g, " ")
-    .trim();
-
-/** Everybody in Partners who works for the showroom: its name in their company or their own name. */
-export async function showroomPeople(label: string) {
-  const wanted = plain(label);
-  if (!wanted) return [];
-  const every = await db.select().from(partners).orderBy(asc(partners.name));
-  return every.filter((one) => plain(one.company).includes(wanted) || plain(one.name).includes(wanted));
+/**
+ * Who receives the buyers' details for the showroom: the partners under its
+ * category (Bathrooms for Studio Bagno, Kitchens for Ocriam) ticked to receive
+ * them, the manager say, whatever their company is typed as.
+ */
+export async function showroomPeople(showroom: Showroom) {
+  return db
+    .select()
+    .from(partners)
+    .where(and(eq(partners.getsClientDetails, true), eq(partners.category, CATEGORY_OF_SHOWROOM[showroom])))
+    .orderBy(asc(partners.name));
 }
 
 /** When each showroom last had this client's details, for the card. */
@@ -193,9 +191,9 @@ export async function sendToShowroom(
 ): Promise<{ ok: boolean; said: string }> {
   const [client] = await db.select().from(clients).where(eq(clients.id, clientId)).limit(1);
   if (!client) return { ok: false, said: "The client is not there any more." };
-  const people = await showroomPeople(label);
+  const people = await showroomPeople(showroom);
   const to = emailList(...people.map((one) => one.email));
-  if (to.length === 0) return { ok: false, said: `Nobody from ${label} in Partners has an email address.` };
+  if (to.length === 0) return { ok: false, said: `Nobody in Partners is ticked to receive the buyers' details for ${label}, with an email address.` };
   const [forPartner, forClient] = await Promise.all([templateByKey("partner_referral"), templateByKey("partner_referral_client")]);
   if (!forPartner || !forClient) return { ok: false, said: "The letters are not there." };
   if (!forPartner.isActive) return { ok: false, said: "This letter is switched off in Automatic emails." };

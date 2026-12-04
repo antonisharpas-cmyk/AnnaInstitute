@@ -48,12 +48,14 @@ export default async function WishesAndVisits({
     referralsOf(client.id),
   ]);
 
-  /* Who works at each showroom, by the showroom's name in Partners, for the button. */
+  /* Who receives the buyers' details at each showroom, ticked in Partners, for the button. */
   const showroomLabel = (kind: (typeof SHOWROOMS)[number]) => t(`appointments.type.${kind}` as MessageKey);
   const reachable = new Map<string, number>();
+  const receivers = new Map<string, string>();
   for (const kind of SHOWROOMS) {
-    const people = await showroomPeople(showroomLabel(kind));
-    reachable.set(kind, people.filter((one) => one.email?.trim()).length);
+    const people = (await showroomPeople(kind)).filter((one) => one.email?.trim());
+    reachable.set(kind, people.length);
+    receivers.set(kind, people.map((one) => `${one.name.trim()} (${one.email?.trim()})`).join(", "));
   }
 
   /*
@@ -212,6 +214,10 @@ export default async function WishesAndVisits({
               </span>
               {showroom && (reachable.get(showroom) ?? 0) === 0 ? (
                 <p className="w-full text-xs text-[color:var(--color-warning)]">{t("clients.showroom.nobody").replace("{partner}", name)}</p>
+              ) : showroom ? (
+                <p className="w-full text-right text-xs text-brand-graphite/60" data-showroom-to={showroom}>
+                  {t("clients.showroom.goesTo").replace("{people}", receivers.get(showroom) ?? "")}
+                </p>
               ) : null}
             </li>
           );
