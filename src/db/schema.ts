@@ -422,6 +422,26 @@ export const users = pgTable("users", {
 });
 
 /**
+ * Every sign in attempt, right or wrong. Too many wrong passwords for one
+ * email, or from one internet address, and signing in waits a while, so a
+ * password cannot be guessed by trying thousands. Kept 30 days.
+ */
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: id(),
+    email: text("email").notNull(),
+    ip: text("ip"),
+    ok: boolean("ok").notNull(),
+    createdAt: created(),
+  },
+  (table) => ({
+    byEmail: index("login_attempts_email_idx").on(table.email, table.createdAt),
+    byIp: index("login_attempts_ip_idx").on(table.ip, table.createdAt),
+  }),
+);
+
+/**
  * The company a development is built with.
  *
  * One Eleven builds alongside investors, so a project belongs to one of them and

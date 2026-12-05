@@ -50,6 +50,7 @@ export default async function LoginPage() {
                 password: t("login.password"),
                 submit: t("login.submit"),
                 failed: t("login.failed"),
+                locked: t("login.locked"),
                 show: t("login.showPassword"),
                 hide: t("login.hidePassword"),
               }}

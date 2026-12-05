@@ -7,6 +7,7 @@ import { users } from "@/db/schema";
 import { createSession, hashPassword, requireUser, verifyPassword, type SessionUser } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
 import { flash } from "@/lib/flash";
+import { unlockEmail } from "@/lib/loginLimits";
 
 /*
  * The office's logins: who can sign in, added, renamed, given a new password
@@ -115,6 +116,8 @@ export async function resetLoginPassword(id: string, formData: FormData) {
     .where(eq(users.id, id));
   /* Resetting one's own password keeps this window signed in, with the new session. */
   if (id === user.id) await refreshOwnSession(id);
+  /* A new password also lifts any wait after wrong passwords. */
+  await unlockEmail(row.email);
   await recordAudit({
     action: "login.reset",
     entity: "user",
@@ -124,6 +127,24 @@ export async function resetLoginPassword(id: string, formData: FormData) {
     userEmail: user.email,
   });
   await flash("said.passwordReset");
+  done();
+}
+
+/** After too many wrong passwords: let this login try again now, without waiting. */
+export async function unlockLogin(id: string) {
+  const user = await requireUser(["ADMIN"]);
+  const row = await officeLogin(id);
+  if (!row) return;
+  await unlockEmail(row.email);
+  await recordAudit({
+    action: "login.unlock",
+    entity: "user",
+    entityId: id,
+    detail: `${row.name} <${row.email}>: may sign in again after too many wrong passwords`,
+    userId: user.id,
+    userEmail: user.email,
+  });
+  await flash("said.loginUnlocked");
   done();
 }
 

@@ -8,6 +8,7 @@ type Labels = {
   password: string;
   submit: string;
   failed: string;
+  locked: string;
   show: string;
   hide: string;
 };
@@ -74,6 +75,12 @@ export default function LoginForm({ labels }: { labels: Labels }) {
 
       {state?.error === "credentials" ? (
         <p className="text-sm text-[color:var(--color-negative)]">{labels.failed}</p>
+      ) : null}
+
+      {state?.error === "locked" ? (
+        <p className="text-sm text-[color:var(--color-negative)]" data-login-locked>
+          {labels.locked.replace("{minutes}", String(state.minutes))}
+        </p>
       ) : null}
 
       {state?.error === "setup" ? (

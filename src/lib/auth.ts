@@ -115,6 +115,9 @@ export async function requireUser(roles?: SessionUser["role"][]): Promise<Sessio
   return user;
 }
 
+/** A bcrypt hash of nothing anybody will type, compared when no login matches. */
+const NOBODY_HASH = "$2a$12$sRauOZgFDfeBsvVPMZX6/e1pCiJucy7EgfdTHspQcpakuBPKx7vXS";
+
 export async function authenticate(email: string, password: string): Promise<SessionUser | null> {
   const rows = await db
     .select()
@@ -122,7 +125,11 @@ export async function authenticate(email: string, password: string): Promise<Ses
     .where(eq(users.email, email.trim().toLowerCase()))
     .limit(1);
   const row = rows[0];
-  if (!row || !row.isActive) return null;
+  if (!row || !row.isActive) {
+    /* The same work as a real check, so the time taken does not tell which emails have a login. */
+    await verifyPassword(password, NOBODY_HASH);
+    return null;
+  }
   const ok = await verifyPassword(password, row.passwordHash);
   if (!ok) return null;
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, row.id));

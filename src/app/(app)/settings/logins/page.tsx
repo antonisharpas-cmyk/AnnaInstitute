@@ -6,7 +6,8 @@ import { requireUser } from "@/lib/auth";
 import { BackLink, Card, PageHeader, Pill } from "@/components/ui";
 import SubmitButton from "@/components/SubmitButton";
 import PasswordField from "./PasswordField";
-import { addLogin, resetLoginPassword, saveLogin, setLoginActive } from "./actions";
+import { lockedEmails } from "@/lib/loginLimits";
+import { addLogin, resetLoginPassword, saveLogin, setLoginActive, unlockLogin } from "./actions";
 
 /*
  * Who can sign in to the CRM.
@@ -25,6 +26,8 @@ export default async function LoginsPage() {
     .from(users)
     .where(eq(users.role, "ADMIN"))
     .orderBy(desc(users.isActive), asc(users.name));
+  /* Who is waiting after too many wrong passwords, and for how many minutes more. */
+  const locked = await lockedEmails();
 
   const when = (value: Date | null) =>
     value
@@ -72,6 +75,14 @@ export default async function LoginsPage() {
                       <td className="text-sm">{when(one.lastLoginAt)}</td>
                       <td>
                         <Pill tone={one.isActive ? "good" : "bad"}>{one.isActive ? t("logins.active") : t("logins.off")}</Pill>
+                        {locked.has(one.email.toLowerCase()) ? (
+                          <span className="mt-1 flex flex-wrap items-center gap-1" data-login-locked>
+                            <Pill tone="warn">{t("logins.locked").replace("{minutes}", String(locked.get(one.email.toLowerCase())))}</Pill>
+                            <form action={unlockLogin.bind(null, one.id)} className="inline">
+                              <SubmitButton className="btn btn-secondary !px-2 !py-0.5 !text-xs">{t("logins.unlock")}</SubmitButton>
+                            </form>
+                          </span>
+                        ) : null}
                       </td>
                       <td className="text-right">
                         <details className="inline-block text-left" data-login-change>

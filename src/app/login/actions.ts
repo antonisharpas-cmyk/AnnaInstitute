@@ -4,14 +4,27 @@ import { redirect } from "next/navigation";
 import { authenticate, createSession } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
 import { DatabaseUrlError } from "@/db/url";
+import { minutesToWait, noteAttempt, visitorIp } from "@/lib/loginLimits";
 
-export type SignInState = { error: "credentials" } | { error: "setup"; detail: string } | null;
+export type SignInState =
+  | { error: "credentials" }
+  | { error: "locked"; minutes: number }
+  | { error: "setup"; detail: string }
+  | null;
 
 export async function signIn(_prev: unknown, formData: FormData): Promise<SignInState> {
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
 
   let user: Awaited<ReturnType<typeof authenticate>>;
+
+  /* Too many wrong passwords lately: wait, without the password even being checked. */
+  const ip = await visitorIp();
+  const wait = await minutesToWait(email, ip);
+  if (wait > 0) {
+    await recordAudit({ action: "login.locked", entity: "user", detail: `${email}, from ${ip}`, userEmail: email });
+    return { error: "locked", minutes: wait };
+  }
 
   try {
     user = await authenticate(email, password);
@@ -62,14 +75,18 @@ export async function signIn(_prev: unknown, formData: FormData): Promise<SignIn
     };
   }
 
+  await noteAttempt(email, ip, Boolean(user));
+
   if (!user) {
     await recordAudit({
       action: "login.failed",
       entity: "user",
-      detail: email,
+      detail: `${email}, from ${ip}`,
       userEmail: email,
     });
-    return { error: "credentials" };
+    /* The wrong password that reaches the limit says so at once. */
+    const now = await minutesToWait(email, ip);
+    return now > 0 ? { error: "locked", minutes: now } : { error: "credentials" };
   }
 
   await createSession(user);
