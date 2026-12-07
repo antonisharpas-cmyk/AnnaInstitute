@@ -111,6 +111,9 @@
   --cal-cancelled-bg: #fbdedd;
   --cal-cancelled-bar: #c0392b;
   --cal-cancelled-ink: #7f2620;
+  --cal-note-bg: #e5ecfb;
+  --cal-note-bar: #4a6fd1;
+  --cal-note-ink: #22386f;
   --good-bg: #e9f6ee;
   --good-border: #c3e5d1;
   --good-ink: #1c6b40;
@@ -170,6 +173,9 @@
   --cal-cancelled-bg: #3a1c1a;
   --cal-cancelled-bar: #e0574a;
   --cal-cancelled-ink: #f0a59d;
+  --cal-note-bg: #1c2440;
+  --cal-note-bar: #7b98ea;
+  --cal-note-ink: #bccbf5;
   --good-bg: #14271d;
   --good-border: #24503a;
   --good-ink: #86cfa6;
@@ -3123,6 +3129,20 @@ table.data thead th[data-sorted] {
   --cal-bg: var(--cal-cancelled-bg);
   --cal-bar: var(--cal-cancelled-bar);
   --cal-ink: var(--cal-cancelled-ink);
+}
+/* The office's own notes: blue, and faded once ticked done. */
+.cal-note {
+  --cal-bg: var(--cal-note-bg);
+  --cal-bar: var(--cal-note-bar);
+  --cal-ink: var(--cal-note-ink);
+}
+.cal-note-done {
+  opacity: 0.6;
+}
+button.cal-status {
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
 
 /*

@@ -7,10 +7,12 @@ import DateField from "@/components/DateField";
 import CalendarView, { type CalendarDay, type CalendarEntry } from "./CalendarView";
 import Pick from "@/components/Pick";
 import { many } from "@/lib/filters";
+import { notesBetween } from "@/lib/calendarNotes";
+import { addCalendarNote, deleteCalendarNote, saveCalendarNote, setCalendarNoteDone } from "./actions";
 
 /**
  * The calendar: every appointment and follow up, on its day, like the
- * calendar on a phone.
+ * calendar on a phone, and the office's own notes on any day.
  *
  * It opens on this month. The arrows go a month back or on, and From and To
  * show any stretch of days instead. Whose they are and which development they
@@ -59,19 +61,20 @@ export default async function CalendarPage({
 
   const member = params.member ?? "";
   const project = params.project ?? "";
-  /* Appointments, follow ups, or both: both ticked or none ticked is both. */
-  const showing = many(params.show).filter((one) => one === "appointments" || one === "followUps");
-  const show = showing.length === 1 ? showing[0] : "";
+  /* Appointments, follow ups, notes: none ticked is all of them. */
+  const showing: string[] = many(params.show).filter((one) => one === "appointments" || one === "followUps" || one === "notes");
+  const shows = (what: string) => showing.length === 0 || showing.includes(what);
 
-  const [items, team, projects] = await Promise.all([
+  const [items, team, projects, notes] = await Promise.all([
     calendarItems({ from: start, to: end, member: member || undefined, project: project || undefined }),
     whoCanGo(),
     calendarProjects(),
+    shows("notes") ? notesBetween(key(start), key(until!)) : Promise.resolve([]),
   ]);
 
   /* Every entry with its day and time as the office's clock reads them. */
   const entries: CalendarEntry[] = items
-    .filter((one) => !show || (show === "appointments" ? one.kind === "appointment" : one.kind === "followUp"))
+    .filter((one) => shows(one.kind === "appointment" ? "appointments" : "followUps"))
     .map((one) => {
       const at = new Date(one.at);
       return { ...one, day: key(at), time: `${pad(at.getHours())}:${pad(at.getMinutes())}` };
@@ -100,7 +103,7 @@ export default async function CalendarPage({
     const search = new URLSearchParams();
     if (member) search.set("member", member);
     if (project) search.set("project", project);
-    if (show) search.set("show", show);
+    for (const one of showing) search.append("show", one);
     for (const [name, value] of Object.entries(extra)) if (value) search.set(name, value);
     const query = search.toString();
     return query ? `/calendar?${query}` : "/calendar";
@@ -150,6 +153,7 @@ export default async function CalendarPage({
           choices={[
             { value: "appointments", label: t("nav.appointments") },
             { value: "followUps", label: t("nav.followUps") },
+            { value: "notes", label: t("calendar.notes") },
           ]}
         />
         {shownMonth ? <input type="hidden" name="month" value={monthKey(shownMonth)} /> : null}
@@ -171,7 +175,7 @@ export default async function CalendarPage({
         <a href={link({})} className="btn btn-secondary">
           {t("calendar.thisMonth")}
         </a>
-        {member || project || show || custom ? (
+        {member || project || showing.length > 0 || custom ? (
           <a href="/calendar" className="btn btn-secondary" data-reset>
             {t("list.resetAll")}
           </a>
@@ -214,6 +218,9 @@ export default async function CalendarPage({
           <span className="cal-key cal-cancelled">
             {t("appointments.cancelled")} {counts.cancelled}
           </span>
+          <span className="cal-key cal-note">
+            {t("calendar.notes")} {new Set(notes.map((one) => one.id)).size}
+          </span>
         </div>
       </div>
 
@@ -221,6 +228,8 @@ export default async function CalendarPage({
         days={days}
         weekdays={weekdays}
         entries={entries}
+        notes={notes}
+        noteActions={{ add: addCalendarNote, save: saveCalendarNote, setDone: setCalendarNoteDone, remove: deleteCalendarNote }}
         startOn={days.find((one) => one.today && one.inside)?.key ?? key(start)}
         labels={{
           appointment: t("calendar.appointment"),
@@ -241,6 +250,31 @@ export default async function CalendarPage({
             pending: t("leads.followUpPending"),
             done: t("leads.followUpDone"),
             cancelled: t("appointments.cancelled"),
+          },
+          note: {
+            word: t("calendar.note"),
+            add: t("calendar.addNote"),
+            text: t("calendar.noteText"),
+            textHint: t("calendar.noteTextHint"),
+            details: t("calendar.noteDetails"),
+            from: t("calendar.noteFrom"),
+            to: t("calendar.noteTo"),
+            toHint: t("calendar.noteToHint"),
+            time: t("calendar.noteTime"),
+            yearly: t("calendar.noteYearly"),
+            allDay: t("calendar.allDay"),
+            everyYear: t("calendar.everyYear"),
+            by: t("calendar.noteBy"),
+            done: t("calendar.noteDone"),
+            doneBy: t("calendar.noteDoneBy"),
+            markDone: t("calendar.markDone"),
+            reopen: t("calendar.reopen"),
+            edit: t("common.edit"),
+            save: t("common.save"),
+            cancel: t("common.cancel"),
+            remove: t("calendar.deleteNote"),
+            removeSure: t("calendar.deleteNoteSure"),
+            days: t("calendar.noteDays"),
           },
         }}
       />

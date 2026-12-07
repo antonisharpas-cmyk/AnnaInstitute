@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { CalendarItem } from "@/lib/calendar";
+import type { NoteOnDay } from "@/lib/calendarNotes";
+import { AddNote, NoteLines, type NoteActions, type NoteLabels } from "./DayNotes";
 
 /*
  * The month itself, drawn like the calendar on a phone.
@@ -16,6 +18,9 @@ import type { CalendarItem } from "@/lib/calendar";
  * It keeps itself up to date: every minute, and whenever the window is looked
  * at again, it asks the server for the page once more, so what somebody else
  * has just booked appears without anybody reloading.
+ *
+ * The office's own notes sit on their days too, in blue, first in the day,
+ * and the chosen day has a button to write a new one.
  */
 
 export type CalendarEntry = CalendarItem & { day: string; time: string };
@@ -31,6 +36,7 @@ type Labels = {
   nobody: string;
   kinds: Record<CalendarItem["whoKind"], string>;
   status: Record<CalendarItem["status"], string>;
+  note: NoteLabels;
 };
 
 const SHOWN_IN_A_DAY = 4;
@@ -39,12 +45,16 @@ export default function CalendarView({
   days,
   weekdays,
   entries,
+  notes,
+  noteActions,
   startOn,
   labels,
 }: {
   days: CalendarDay[];
   weekdays: string[];
   entries: CalendarEntry[];
+  notes: NoteOnDay[];
+  noteActions: NoteActions;
   startOn: string;
   labels: Labels;
 }) {
@@ -79,9 +89,19 @@ export default function CalendarView({
     }
     return map;
   }, [entries]);
+  const notesByDay = useMemo(() => {
+    const map = new Map<string, NoteOnDay[]>();
+    for (const one of notes) {
+      const list = map.get(one.day) ?? [];
+      list.push(one);
+      map.set(one.day, list);
+    }
+    return map;
+  }, [notes]);
 
   const chosenDay = days.find((one) => one.key === chosen);
   const chosenEntries = byDay.get(chosen) ?? [];
+  const chosenNotes = notesByDay.get(chosen) ?? [];
 
   return (
     <div className="space-y-4" data-ready={ready ? "yes" : undefined}>
@@ -96,6 +116,9 @@ export default function CalendarView({
         <div className="grid grid-cols-7">
           {days.map((day) => {
             const list = byDay.get(day.key) ?? [];
+            const dayNotes = notesByDay.get(day.key) ?? [];
+            const total = list.length + dayNotes.length;
+            const room = Math.max(0, SHOWN_IN_A_DAY - dayNotes.length);
             const isChosen = day.key === chosen;
             return (
               <div
@@ -112,18 +135,21 @@ export default function CalendarView({
                 aria-label={day.label}
                 aria-pressed={isChosen}
                 data-day={day.key}
-                data-count={list.length}
+                data-count={total}
                 className={`cal-day ${day.inside ? "" : "cal-outside"} ${isChosen ? "cal-chosen" : ""}`}
               >
                 <div className="flex items-center justify-between">
                   <span className={`cal-number ${day.today ? "cal-today" : ""}`}>{day.number}</span>
-                  {list.length > 0 ? (
-                    <span className="hidden text-[0.65rem] text-brand-graphite/60 sm:inline">{list.length}</span>
+                  {total > 0 ? (
+                    <span className="hidden text-[0.65rem] text-brand-graphite/60 sm:inline">{total}</span>
                   ) : null}
                 </div>
 
                 {/* A phone: dots only. */}
                 <div className="mt-1 flex flex-wrap gap-0.5 sm:hidden">
+                  {dayNotes.slice(0, 3).map((one) => (
+                    <span key={`n-${one.id}`} className={`cal-dot cal-note ${one.done ? "cal-note-done" : ""}`} />
+                  ))}
                   {list.slice(0, 6).map((one) => (
                     <span key={one.id} className={`cal-dot cal-${one.status}`} />
                   ))}
@@ -131,7 +157,18 @@ export default function CalendarView({
 
                 {/* A wide screen: the lines themselves. */}
                 <div className="mt-1 hidden space-y-0.5 sm:block">
-                  {list.slice(0, SHOWN_IN_A_DAY).map((one) => (
+                  {dayNotes.slice(0, SHOWN_IN_A_DAY).map((one) => (
+                    <span
+                      key={`n-${one.id}`}
+                      className={`cal-chip cal-note ${one.done ? "cal-note-done line-through" : ""}`}
+                      title={`${one.time ? `${one.time} ` : ""}${labels.note.word}: ${one.text}${one.byName ? ` (${one.byName})` : ""}`}
+                      data-entry="note"
+                    >
+                      {one.time ? <span className="font-semibold">{one.time} </span> : null}
+                      <span aria-hidden="true">■</span> {one.text}
+                    </span>
+                  ))}
+                  {list.slice(0, room).map((one) => (
                     <Link
                       key={one.id}
                       href={one.href}
@@ -146,9 +183,9 @@ export default function CalendarView({
                       <span aria-hidden="true">{one.kind === "appointment" ? "●" : "◆"}</span> {one.who}
                     </Link>
                   ))}
-                  {list.length > SHOWN_IN_A_DAY ? (
+                  {total > SHOWN_IN_A_DAY ? (
                     <span className="block px-1 text-[0.68rem] text-brand-graphite/70">
-                      +{list.length - SHOWN_IN_A_DAY} {labels.more}
+                      +{total - Math.min(SHOWN_IN_A_DAY, dayNotes.length) - Math.min(room, list.length)} {labels.more}
                     </span>
                   ) : null}
                 </div>
@@ -160,11 +197,17 @@ export default function CalendarView({
 
       {/* The chosen day, in full. */}
       <div className="card p-4" data-calendar-day={chosen}>
-        <h3 className="mb-3 text-sm font-semibold capitalize text-brand-ink">{chosenDay?.label ?? chosen}</h3>
-        {chosenEntries.length === 0 ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold capitalize text-brand-ink">{chosenDay?.label ?? chosen}</h3>
+        </div>
+        <div className="mb-3">
+          <AddNote day={chosen} labels={labels.note} actions={noteActions} />
+        </div>
+        {chosenEntries.length === 0 && chosenNotes.length === 0 ? (
           <p className="text-sm text-brand-graphite/60">{labels.nothing}</p>
         ) : (
           <ul className="space-y-2">
+            <NoteLines notes={chosenNotes} labels={labels.note} actions={noteActions} />
             {chosenEntries.map((one) => (
               <li key={one.id} className={`cal-line cal-${one.status}`} data-line={one.kind} data-status={one.status}>
                 <div className="w-14 shrink-0 text-sm font-semibold">{one.time}</div>

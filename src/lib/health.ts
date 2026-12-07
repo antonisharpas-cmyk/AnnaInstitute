@@ -449,6 +449,11 @@ const NEEDS: { probe: string; what: string; migration: string }[] = [
     migration: "0093",
   },
   {
+    probe: "select text, start_day, end_day, yearly from calendar_notes limit 1",
+    what: "the notes on the calendar",
+    migration: "0096",
+  },
+  {
     probe: "select email, ip, ok from login_attempts limit 1",
     what: "the limit on wrong passwords at sign in",
     migration: "0095",

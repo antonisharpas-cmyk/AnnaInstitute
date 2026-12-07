@@ -442,6 +442,37 @@ export const loginAttempts = pgTable(
 );
 
 /**
+ * A note on a day of the calendar, or on several days in a row: the office
+ * closed, somebody on leave, a call to make, an order to place. Everyone sees
+ * every note, with the name of who wrote it. A yearly note comes back on the
+ * same days every year; any other can be ticked done.
+ */
+export const calendarNotes = pgTable(
+  "calendar_notes",
+  {
+    id: id(),
+    text: text("text").notNull(),
+    details: text("details"),
+    /** The first day, as YYYY-MM-DD. */
+    startDay: text("start_day").notNull(),
+    /** The last day when it covers several, as YYYY-MM-DD; empty for one day. */
+    endDay: text("end_day"),
+    /** A time of day, as HH:MM, when it has one. */
+    time: text("time"),
+    yearly: boolean("yearly").notNull().default(false),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    doneByName: text("done_by_name"),
+    createdById: text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (table) => ({
+    byStart: index("calendar_notes_start_idx").on(table.startDay),
+  }),
+);
+
+/**
  * The company a development is built with.
  *
  * One Eleven builds alongside investors, so a project belongs to one of them and
