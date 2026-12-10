@@ -1,6 +1,5 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
@@ -9,6 +8,8 @@ import { matchProject, recentDuplicate } from "@/lib/leads";
 import { recordAudit } from "@/lib/audit";
 import { QR_CONSENT_TEXT as CONSENT_TEXT } from "@/lib/qrLead";
 import { sendLeadAlert } from "@/lib/leadAlert";
+import { QR_FORM, noteSpam, tokenProblem, wordsProblem } from "@/lib/formGuard";
+import { visitorIp } from "@/lib/loginLimits";
 
 /**
  * A person scanning the QR code in the office or at the building.
@@ -16,7 +17,8 @@ import { sendLeadAlert } from "@/lib/leadAlert";
  * No login, so everything here is treated as a stranger's input: every field is
  * trimmed and cut to length, nothing in it is followed, a hidden field catches
  * the robots that fill in every box, and one address can send only a few in an
- * hour. What arrives is a lead like any other, in Leads, marked as coming
+ * hour. The page's signed code, the time taken and the links in the words
+ * catch the rest (see formGuard); a robot is thanked and nothing is kept. What arrives is a lead like any other, in Leads, marked as coming
  * from the QR code. Marketing consent is recorded only when the person ticked
  * the box themselves, with the words they agreed to, which is what makes it
  * consent.
@@ -45,12 +47,18 @@ const clean = (value: FormDataEntryValue | null, max = 120) =>
     .slice(0, max) || null;
 
 export async function sendPersonalInformation(formData: FormData) {
-  /* The box people never see. Anything in it is a robot: thank it and stop. */
-  if (String(formData.get("website") ?? "").trim()) redirect("/personal-information?sent=1");
+  const ip = await visitorIp();
+  const robot = (why: string): never => {
+    noteSpam("the QR code form", why, ip);
+    redirect("/personal-information?sent=1");
+  };
 
-  const head = await headers();
-  const ip = (head.get("x-forwarded-for") ?? "").split(",")[0]?.trim() || head.get("x-real-ip") || "local";
-  if (!allowed(ip)) redirect("/personal-information?sent=1");
+  /* The box people never see. Anything in it is a robot: thank it and stop. */
+  if (String(formData.get("website") ?? "").trim()) robot("the hidden field was filled in");
+  /* The code the page gave: missing, forged, too quick or too old is a robot. */
+  const problem = tokenProblem(QR_FORM, String(formData.get("formCode") ?? ""));
+  if (problem) robot(problem);
+  if (!allowed(ip)) robot("more than 8 in an hour from one address");
 
   const firstName = clean(formData.get("firstName"), 80);
   const lastName = clean(formData.get("lastName"), 80);
@@ -59,6 +67,9 @@ export async function sendPersonalInformation(formData: FormData) {
   const country = clean(formData.get("country"), 80);
   const message = clean(formData.get("message"), 1000);
   const consent = formData.get("consent") === "on";
+
+  const spam = wordsProblem([firstName, lastName, country], message);
+  if (spam) robot(spam);
 
   const emailOk = !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   if (!firstName || !lastName || (!email && !phone) || !emailOk) {

@@ -6,6 +6,7 @@ import Logo from "@/components/Logo";
 import PhoneField from "@/components/PhoneField";
 import { QR_CONSENT_TEXT } from "@/lib/qrLead";
 import { bedroomsWords } from "@/lib/bedrooms";
+import { QR_FORM, formToken } from "@/lib/formGuard";
 import { sendPersonalInformation } from "./actions";
 import InterestPicker, { type Development } from "./InterestPicker";
 
@@ -95,6 +96,8 @@ export default async function PersonalInformationPage({
               ) : null}
 
               <form action={sendPersonalInformation} className="space-y-4">
+                {/* Signed when the page opened: a robot posting straight to the server has none. */}
+                <input type="hidden" name="formCode" value={formToken(QR_FORM)} />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="label" htmlFor="firstName">First name</label>
