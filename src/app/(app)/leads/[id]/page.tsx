@@ -3,6 +3,12 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { agents, clients, leads, projects } from "@/db/schema";
+import { clientStages, interestsOf, moveViewingStages } from "@/lib/leadOrigin";
+import { interestWords, leadFormData, originLabels } from "@/lib/leadFormData";
+import LeadOriginFields from "@/components/leads/LeadOriginFields";
+import StageForm from "@/components/leads/StageForm";
+import Disclosure from "@/components/Disclosure";
+import InterestPicker from "@/app/personal-information/InterestPicker";
 import { getTranslator, type MessageKey } from "@/i18n";
 import { leadStatusTone, notesForLead } from "@/lib/leads";
 import { BackLink, Card, PageHeader, Pill } from "@/components/ui";
@@ -31,9 +37,22 @@ import {
   followUpWithAgent,
   removeLeadNote,
   saveLeadDetails,
+  saveLeadInterest,
+  saveLeadOrigin,
   setFollowUpStatus,
   setLeadStatus,
 } from "../actions";
+
+/** How long it took, in the largest units that read well: "3 days 2 h", "2 h 15 min", "40 min". */
+function took(ms: number, t: (key: MessageKey) => string): string {
+  const minutes = Math.max(0, Math.round(ms / 60000));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const mins = minutes % 60;
+  if (days > 0) return `${days} ${t("leads.took.days")}${hours ? ` ${hours} ${t("leads.took.hours")}` : ""}`;
+  if (hours > 0) return `${hours} ${t("leads.took.hours")}${mins ? ` ${mins} ${t("leads.took.minutes")}` : ""}`;
+  return `${mins} ${t("leads.took.minutes")}`;
+}
 
 const when = (value: Date, locale: string) =>
   new Date(value).toLocaleString(locale === "el" ? "el-GR" : "en-GB", {
@@ -65,6 +84,8 @@ export default async function LeadPage({
   const { id } = await params;
   const pages = await searchParams;
   const { locale, t } = await getTranslator();
+  /* An appointment booked or done moves the stage by itself, before anything is read. */
+  await moveViewingStages();
 
   const found = await db
     .select({ lead: leads, project: projects, client: clients, introducer: agents })
@@ -80,6 +101,15 @@ export default async function LeadPage({
   const { lead, project, client, introducer } = row;
 
   const notes = await notesForLead(id);
+  const [asked, forms, introducerClient] = await Promise.all([
+    interestsOf(id),
+    leadFormData(t, lead),
+    lead.introducerClientId
+      ? db.select().from(clients).where(eq(clients.id, lead.introducerClientId)).limit(1).then((rows) => rows[0] ?? null)
+      : Promise.resolve(null),
+  ]);
+  /* A lead that became a client goes on to a reservation and a sale on the client's own apartments. */
+  const clientStage = lead.clientId ? (await clientStages([lead.clientId])).get(lead.clientId) ?? null : null;
 
   /* The office, for whoever this lead belongs to, and what is next on it. */
   const [team, followUps, history] = await Promise.all([
@@ -96,6 +126,13 @@ export default async function LeadPage({
   const historyShown = pageOf(history, pages, 25, "historyPage");
 
   const name = [lead.firstName, lead.lastName].filter(Boolean).join(" ") || "?";
+  /* "CONTACTED to LOST" in the office's words for the stages. */
+  const stageWord = (code: string) => {
+    const word = t(`leads.status.${code}` as MessageKey);
+    return word === `leads.status.${code}` ? code : word;
+  };
+  const stageWords = (detail: string) =>
+    detail.replace(/^([A-Z_]+(?:~\S+)?) to ([A-Z_]+(?:~[^\s,]+)?)/, (_all, from: string, to: string) => `${stageWord(from)} to ${stageWord(to)}`).replace(/^([A-Z_]+)$/, (_all, only: string) => stageWord(only));
 
   /*
    * Once a client, the lead is the record of how they arrived and nothing
@@ -143,6 +180,12 @@ export default async function LeadPage({
             <Pill tone={leadStatusTone(lead.status) as "good" | "warn" | "neutral"}>
               {t(`leads.status.${shownCode(lead.status, lead.statusChoice)}` as MessageKey)}
             </Pill>
+            {/* Once a client: how far they have gone, from their own apartments. */}
+            {clientStage ? (
+              <Pill tone="good">
+                {t("leads.reached")} {t(`leads.status.${clientStage}` as MessageKey)}
+              </Pill>
+            ) : null}
           </div>
         }
       />
@@ -182,10 +225,6 @@ export default async function LeadPage({
                 { name: "lastName", label: t("common.surname"), value: lead.lastName ?? "" },
                 { name: "email", label: t("leads.email"), value: lead.email ?? "", kind: "email" },
                 { name: "phone", label: t("leads.phone"), value: lead.phone ?? "", kind: "tel" },
-                { name: "interest", label: t("leads.about"), value: lead.interest ?? "" },
-                { name: "projectName", label: t("leads.project"), value: lead.projectName ?? project?.name ?? "" },
-                { name: "unitCode", label: t("leads.unitCode"), value: lead.unitCode ?? "" },
-                { name: "budget", label: t("leads.budget"), value: lead.budget ?? "" },
                 { name: "country", label: t("clients.country"), value: lead.country ?? "" },
                 { name: "message", label: t("leads.theirWords"), value: lead.message ?? "", kind: "textarea" },
               ]}
@@ -202,10 +241,37 @@ export default async function LeadPage({
                 <Line label={t("leads.phone")}>
                   {lead.phone ? <a href={`tel:${lead.phone}`}>{lead.phone}</a> : ""}
                 </Line>
-                {lead.interest ? <Line label={t("leads.about")}>{lead.interest}</Line> : null}
               </>
             ) : null}
-            {project || lead.projectName ? (
+            {/* What they asked about, once: each development, and the apartments in it. */}
+            {asked.length > 0 ? (
+              <>
+                <Line label={t("leads.project")}>
+                  {asked.map((one, index) => (
+                    <span key={one.id}>
+                      {index > 0 ? ", " : ""}
+                      <Link href={`/projects/${one.id}`} className="hover:underline">
+                        {one.name}
+                      </Link>
+                    </span>
+                  ))}
+                </Line>
+                <Line label={t("leads.unitCode")}>
+                  {asked.some((one) => one.units.length > 0)
+                    ? asked
+                        .flatMap((one) =>
+                          one.units.map(
+                            (unit) =>
+                              `${asked.length > 1 ? `${one.name} ` : ""}${unit.code}${unit.status && unit.status !== "AVAILABLE" ? ` (${t(`units.status.${unit.status}` as MessageKey)})` : ""}`,
+                          ),
+                        )
+                        .join(", ")
+                    : /* An older lead keeps the apartment as it was typed. */
+                      lead.unitCode || t("leads.pick.anyApartment")}
+                </Line>
+              </>
+            ) : project || lead.projectName ? (
+              /* An older lead, written before the developments were a list. */
               <Line label={t("leads.project")}>
                 {project ? (
                   <Link href={`/projects/${project.id}`} className="hover:underline">
@@ -217,8 +283,56 @@ export default async function LeadPage({
                 {lead.unitCode ? ` . ${lead.unitCode}` : ""}
               </Line>
             ) : null}
-            {locked && lead.budget ? <Line label={t("leads.budget")}>{lead.budget}</Line> : null}
+            {lead.interest ? <Line label={t("leads.about")}>{lead.interest}</Line> : null}
+            {lead.budget ? (
+              <Line label={t("leads.budget")}>
+                {forms.budget.find((one) => one.value === lead.budget)?.label ?? lead.budget}
+              </Line>
+            ) : null}
+            {lead.purpose ? (
+              <Line label={t("leads.purpose")}>
+                {forms.purpose.find((one) => one.value === lead.purpose)?.label ?? lead.purpose}
+              </Line>
+            ) : null}
             {locked && lead.country ? <Line label={t("clients.country")}>{lead.country}</Line> : null}
+            {locked ? null : (
+              <div className="mt-3" data-edit-interest>
+                <Disclosure showLabel={t("leads.changeInterest")} hideLabel={t("common.cancel")} tone="secondary">
+                  <form action={saveLeadInterest.bind(null, id)} className="space-y-3">
+                    <div>
+                      <p className="label">{t("leads.developmentAndApartment")}</p>
+                      <InterestPicker
+                        developments={forms.developments}
+                        words={interestWords(t)}
+                        initialProjects={asked.map((one) => one.id)}
+                        initialUnits={asked.flatMap((one) => one.units.map((unit) => unit.id))}
+                      />
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="label" htmlFor="budget">{t("leads.budget")}</label>
+                        <select id="budget" name="budget" defaultValue={lead.budget ?? ""} className="select">
+                          <option value="">{t("leads.chooseOne")}</option>
+                          {forms.budget.map((one) => (
+                            <option key={one.value} value={one.value}>{one.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="label" htmlFor="purpose">{t("leads.purpose")}</label>
+                        <select id="purpose" name="purpose" defaultValue={lead.purpose ?? ""} className="select">
+                          <option value="">{t("leads.chooseOne")}</option>
+                          {forms.purpose.map((one) => (
+                            <option key={one.value} value={one.value}>{one.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <SubmitButton>{t("common.save")}</SubmitButton>
+                  </form>
+                </Disclosure>
+              </div>
+            )}
             {locked && lead.message ? (
               <div className="mt-3 border-t border-brand-line pt-3">
                 <p className="label">{t("leads.theirWords")}</p>
@@ -234,9 +348,70 @@ export default async function LeadPage({
           </Card>
 
           <Card title={t("leads.whereFrom")}>
-            <Line label={t("leads.camefrom")}>
-              {t(`leads.source.${shownCode(lead.sourceKind, lead.sourceChoice)}` as MessageKey)}
-              {lead.sourceKind === "OTHER" && lead.source ? ` . ${lead.source}` : ""}
+            {lead.contactMethod ? (
+              <Line label={t("leads.howContacted")}>
+                {t(`leads.contactBy.${lead.contactMethod}` as MessageKey)}
+                {lead.contactOther ? ` . ${lead.contactOther}` : ""}
+              </Line>
+            ) : (
+              /* An older lead: the one Came from it was given, until somebody answers the two questions. */
+              <Line label={t("leads.camefrom")}>
+                {t(`leads.source.${shownCode(lead.sourceKind, lead.sourceChoice)}` as MessageKey)}
+                {lead.sourceKind === "OTHER" && lead.source ? ` . ${lead.source}` : ""}
+              </Line>
+            )}
+            <Line label={t("leads.whereFound")}>
+              {lead.foundUs ? (
+                <>
+                  {t(`leads.foundUsBy.${lead.foundUs}` as MessageKey)}
+                  {lead.foundUsOther ? ` . ${lead.foundUsOther}` : ""}
+                </>
+              ) : (
+                <span className="text-brand-graphite/60">{t("leads.notAsked")}</span>
+              )}
+            </Line>
+            {/* Who introduced them: a client or a friend here, an agent further down where it always was. */}
+            {introducerClient ? (
+              <Line label={t("leads.introducedBy")}>
+                <Link href={`/clients/${introducerClient.id}`} className="text-brand-teal-dark hover:underline">
+                  {[introducerClient.firstName, introducerClient.lastName].filter(Boolean).join(" ")}
+                </Link>
+                {introducerClient.phone ? <span className="text-brand-graphite/70">{` . ${introducerClient.phone}`}</span> : null}
+                {introducerClient.email ? <span className="text-brand-graphite/70">{` . ${introducerClient.email}`}</span> : null}
+              </Line>
+            ) : lead.introducerName ? (
+              <Line label={t("leads.introducedBy")}>
+                {lead.introducerName}
+                {lead.introducerPhone ? (
+                  <>
+                    {" . "}
+                    <a href={`tel:${lead.introducerPhone}`} className="hover:underline">{lead.introducerPhone}</a>
+                  </>
+                ) : null}
+              </Line>
+            ) : null}
+            {lead.webSource ? (
+              <Line label={t("leads.webSource")}>
+                {t(`leads.webSourceOf.${lead.webSource}` as MessageKey)}
+                {lead.webCampaign ? ` . ${t("leads.webCampaign")}: ${lead.webCampaign}` : ""}
+                {lead.webAd ? ` . ${t("leads.webAd")}: ${lead.webAd}` : ""}
+              </Line>
+            ) : null}
+            {/* The time it took to get back to them: from the moment it arrived to the first move on from New. */}
+            <Line label={t("leads.firstContact")}>
+              {lead.firstContactAt ? (
+                <>
+                  {when(lead.firstContactAt, locale)}
+                  <span className="text-brand-graphite/70">{` . ${t("leads.firstContactAfter").replace("{time}", took(lead.firstContactAt.getTime() - lead.createdAt.getTime(), t))}`}</span>
+                </>
+              ) : lead.status !== "NEW" ? (
+                /* Moved on before the CRM kept the time. */
+                <span className="text-brand-graphite/60">{t("leads.firstContactUnknown")}</span>
+              ) : (
+                <span className="text-[color:var(--color-warning)]">
+                  {t("leads.notContactedYet").replace("{time}", took(Date.now() - lead.createdAt.getTime(), t))}
+                </span>
+              )}
             </Line>
             {lead.formName ? <Line label={t("leads.formName")}>{lead.formName}</Line> : null}
             {lead.pageUrl ? (
@@ -250,7 +425,7 @@ export default async function LeadPage({
               </Line>
             ) : null}
             {introducer ? (
-              <Line label={t("leads.agentIntroduced")}>
+              <Line label={introducerClient || lead.introducerName ? t("contracts.agent") : t("leads.agentIntroduced")}>
                 <Link
                   href={`/agents/${introducer.id}`}
                   className="text-brand-teal-dark hover:underline"
@@ -271,6 +446,23 @@ export default async function LeadPage({
                 {[lead.utmSource, lead.utmMedium, lead.utmCampaign].filter(Boolean).join(" . ")}
               </Line>
             ) : null}
+            {/* The two questions answered again, or for the first time on an older lead. */}
+            <div className="mt-3" data-edit-origin>
+              <Disclosure showLabel={t("leads.changeOrigin")} hideLabel={t("common.cancel")} tone="secondary">
+                <form action={saveLeadOrigin.bind(null, id)} className="space-y-3">
+                  <LeadOriginFields
+                    contactOptions={forms.contact}
+                    foundUsOptions={forms.foundUs}
+                    webSourceOptions={forms.webSource}
+                    agents={forms.agents}
+                    clients={forms.clients}
+                    labels={originLabels(t)}
+                    initial={lead}
+                  />
+                  <SubmitButton>{t("common.save")}</SubmitButton>
+                </form>
+              </Disclosure>
+            </div>
           </Card>
 
           {/*
@@ -451,7 +643,7 @@ export default async function LeadPage({
                     <span className="min-w-0 flex-1">
                       {line.said}
                       {line.detail ? (
-                        <span className="text-brand-graphite/70">{` . ${line.detail}`}</span>
+                        <span className="text-brand-graphite/70">{` . ${line.kind === "status" ? stageWords(line.detail) : line.detail}`}</span>
                       ) : null}
                       {line.who ? (
                         <span className="block text-xs text-brand-graphite/55">{line.who}</span>
@@ -505,30 +697,38 @@ export default async function LeadPage({
           </Card>
 
           <Card title={t("leads.moveTo")}>
-            <form action={setLeadStatus.bind(null, id)} className="flex flex-wrap gap-2">
-              <select name="status" defaultValue={shownCode(lead.status, lead.statusChoice)} className="select">
-                {/*
-                  New is written by the CRM when the lead arrives, so it is
-                  only in the list while the lead still holds it: nobody
-                  moves a lead back to new.
-                */}
-                {lead.status === "NEW" ? (
-                  <option value="NEW">{t("leads.status.NEW")}</option>
-                ) : null}
-                {statusOptions.map((one) => (
-                  <option key={one.value} value={one.value}>
-                    {one.label}
-                  </option>
-                ))}
-                {/* Choosing this makes the client and leaves the enquiries list. */}
-                {lead.clientId ? null : (
-                  <option value="CONVERTED">{t("leads.status.CONVERTED")}</option>
-                )}
-              </select>
-              <button type="submit" className="btn btn-secondary">
-                {t("common.save")}
-              </button>
-            </form>
+            {/*
+              New is written by the CRM when the lead arrives, so it is only in
+              the list while the lead still holds it: nobody moves a lead back
+              to new. Became a client makes the client and leaves the list.
+              No answer, Not qualified and Lost ask why.
+            */}
+            <StageForm
+              action={setLeadStatus.bind(null, id)}
+              current={shownCode(lead.status, lead.statusChoice)}
+              options={[
+                ...(lead.status === "NEW" ? [{ value: "NEW", label: t("leads.status.NEW") }] : []),
+                ...statusOptions,
+                ...(lead.clientId ? [] : [{ value: "CONVERTED", label: t("leads.status.CONVERTED") }]),
+              ]}
+              reasons={await optionsFor("leadStopReason", t, { current: lead.stopReason })}
+              currentReason={lead.stopReason}
+              currentComment={lead.stopComment}
+              labels={{
+                save: t("common.save"),
+                reason: t("leads.stopReason"),
+                comment: t("leads.stopComment"),
+                choose: t("leads.chooseOne"),
+                commentOther: t("leads.stopCommentOther"),
+              }}
+            />
+            {lead.stopReason ? (
+              <p className="mt-2 text-xs text-brand-graphite/70" data-current-reason>
+                {t("leads.stopReason")}: {t(`leads.stopReasonOf.${lead.stopReason}` as MessageKey)}
+                {lead.stopComment ? ` . ${lead.stopComment}` : ""}
+              </p>
+            ) : null}
+            <p className="mt-2 text-xs text-brand-graphite/60">{t("leads.stagesAuto")}</p>
           </Card>
 
           </>

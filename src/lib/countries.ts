@@ -161,3 +161,10 @@ export function joinPhone(iso: string, rest: string): string {
   const local = typed.replace(/^0+/, "");
   return `${country.code} ${local}`;
 }
+
+/** The country a number belongs to, by its code, in English; null when it cannot tell. */
+export function countryFromPhone(raw: string | null | undefined): string | null {
+  if (!(raw ?? "").trim()) return null;
+  const { iso } = splitPhone(raw);
+  return byIso.get(iso)?.name ?? null;
+}

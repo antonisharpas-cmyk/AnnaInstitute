@@ -1371,6 +1371,13 @@ export const leadStatusEnum = pgEnum("lead_status", [
   "NO_RESPONSE",
   "NOT_INTERESTED",
   "ON_HOLD",
+  /* The road to a sale, as One Eleven asked for it in December 2026. */
+  "NOT_QUALIFIED",
+  "VIEWING_BOOKED",
+  "VIEWING_DONE",
+  "RESERVATION",
+  "SALE",
+  "LOST",
 ]);
 
 export const leads = pgTable("leads", {
@@ -1430,6 +1437,32 @@ export const leads = pgTable("leads", {
   /** How the office texts them: SMS or WHATSAPP. Carried to the client when the lead becomes one. */
   textChannel: text("text_channel").default("SMS").notNull(),
   notes: text("notes"),
+  /**
+   * How they contacted us: the phone, the website form, a walk in, the QR code.
+   * A code of the Builder list "leadContact". The older Came from above stays
+   * written for the records and the reports that still read it.
+   */
+  contactMethod: text("contact_method"),
+  /** What Other was, typed. */
+  contactOther: text("contact_other"),
+  /** Where they found us: Google, Instagram, a friend, a sign on the site. The Builder list "leadFoundUs". */
+  foundUs: text("found_us"),
+  foundUsOther: text("found_us_other"),
+  /** Who introduced them, when a friend did: their name and phone, typed. An agent is agentId, an existing client introducerClientId. */
+  introducerName: text("introducer_name"),
+  introducerPhone: text("introducer_phone"),
+  introducerClientId: text("introducer_client_id").references((): AnyPgColumn => clients.id, { onDelete: "set null" }),
+  /** For a website form typed in from its email: the source ("leadWebSource"), and the campaign and ad when the email names them. */
+  webSource: text("web_source"),
+  webCampaign: text("web_campaign"),
+  webAd: text("web_ad"),
+  /** Own use, investment, holiday home, not sure yet. The Builder list "leadPurpose". */
+  purpose: text("purpose"),
+  /** Why it stopped, for No answer, Not qualified and Lost ("leadStopReason"), with a few words. */
+  stopReason: text("stop_reason"),
+  stopComment: text("stop_comment"),
+  /** The first time the lead was moved on from New, by somebody or by an appointment. */
+  firstContactAt: timestamp("first_contact_at", { withTimezone: true }),
   /** The whole payload as it arrived, so nothing the website sends is ever lost. */
   payload: text("payload"),
   apiKeyId: text("api_key_id"),
@@ -1439,6 +1472,29 @@ export const leads = pgTable("leads", {
   createdAt: created(),
   updatedAt: updated(),
 });
+
+/**
+ * What a lead asked about: one line a development, or an apartment in it.
+ * A development with no apartment line means any apartment there.
+ */
+export const leadInterests = pgTable(
+  "lead_interests",
+  {
+    id: id(),
+    leadId: text("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    unitId: text("unit_id").references(() => units.id, { onDelete: "cascade" }),
+    createdAt: created(),
+  },
+  (table) => ({
+    byLead: index("lead_interests_lead_idx").on(table.leadId),
+    byProject: index("lead_interests_project_idx").on(table.projectId),
+  }),
+);
 
 /**
  * One note on a lead, with the day it was written.

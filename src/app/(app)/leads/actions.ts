@@ -19,19 +19,20 @@ import { requireUser } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
 import { flash } from "@/lib/flash";
 import { offerUndo } from "@/lib/undo";
-import { LEAD_SOURCES, LEAD_STATUSES, OLD_LEAD_SOURCES, listLeads } from "@/lib/leads";
-import { englishWord, isAllowed, listEntries, shownCode, splitChoice } from "@/lib/choices";
+import { LEAD_STATUSES, listLeads } from "@/lib/leads";
+import { baseOf, englishWord, isAllowed, listEntries, shownCode, splitChoice } from "@/lib/choices";
 import { removeDocument } from "@/lib/uploads";
 import { createApiKey, revokeApiKey } from "@/lib/apiKeys";
 import { textChannelOf } from "@/lib/textChannel";
+import { readInterest, readOrigin, saveInterests } from "@/lib/leadOrigin";
+import { needsReason } from "@/lib/leadOriginRules";
+import { countryFromPhone } from "@/lib/countries";
 
 /* One list of statuses and one list of sources for the whole CRM, kept where
    the leads themselves are described rather than copied into each page. */
 const STATUSES = LEAD_STATUSES;
 type LeadStatus = (typeof STATUSES)[number];
 
-const SOURCES = [...LEAD_SOURCES, ...OLD_LEAD_SOURCES] as const;
-type LeadSource = (typeof SOURCES)[number];
 
 /**
  * A status as it was picked.
@@ -148,14 +149,6 @@ export async function createLead(
   const email = String(formData.get("email") ?? "").trim() || null;
   const phone = String(formData.get("phone") ?? "").trim() || null;
   const note = String(formData.get("message") ?? "").trim() || null;
-  /* The office's own source from the Builder counts as one of the built in ones. */
-  const pickedSource = splitChoice(String(formData.get("sourceKind") ?? "ENQUIRY"));
-  const sourceChoice =
-    pickedSource.choice && (await isAllowed("leadSource", pickedSource.choice)) ? pickedSource.choice : null;
-  const sourceKind = (SOURCES as readonly string[]).includes(pickedSource.base)
-    ? (pickedSource.base as LeadSource)
-    : "OTHER";
-  const other = String(formData.get("sourceOther") ?? "").trim();
 
   /*
    * A foreseeable mistake is a message, not a crash.
@@ -168,28 +161,22 @@ export async function createLead(
   const typedBack = () => {
     const typed: Record<string, string> = {};
     for (const [key, value] of formData.entries()) {
-      if (typeof value === "string") typed[key] = value;
+      if (typeof value !== "string") continue;
+      /* The developments and apartments ticked come back together, so the picker can show them again. */
+      typed[key] = key === "projects" || key === "units" ? [typed[key], value].filter(Boolean).join(",") : value;
     }
     return typed;
   };
+  const refuse = (error: string): LeadFormState => ({ error, values: typedBack(), attempt: (previous?.attempt ?? 0) + 1 });
   if (!email && !phone) {
-    return {
-      error:
-        "Give the lead an email address or a telephone number, or there is no way to reply.",
-      values: typedBack(),
-      attempt: (previous?.attempt ?? 0) + 1,
-    };
+    return refuse("Give the lead an email address or a telephone number, or there is no way to reply.");
   }
 
-  /* A lead that came from an agent names the agent, or the commission
-     has nobody to go to later. */
-  if (sourceKind === "AGENT" && !String(formData.get("agentId") ?? "").trim()) {
-    return {
-      error: "The lead came from an agent, so choose which agent before saving it.",
-      values: typedBack(),
-      attempt: (previous?.attempt ?? 0) + 1,
-    };
-  }
+  /* How they contacted us, where they found us, who introduced them. */
+  const read = await readOrigin(formData);
+  if ("error" in read) return refuse(read.error);
+  const origin = read.origin;
+  const interest = await readInterest(formData);
 
   /**
    * Consent said out loud is consent.
@@ -201,7 +188,6 @@ export async function createLead(
    * travels to the client record when the lead becomes a buyer.
    */
   const consented = String(formData.get("consent") ?? "") === "on";
-  const agentId = String(formData.get("agentId") ?? "").trim() || null;
 
   const inserted = await db
     .insert(leads)
@@ -210,22 +196,24 @@ export async function createLead(
       lastName,
       email,
       phone,
+      country: String(formData.get("country") ?? "").trim().slice(0, 80) || countryFromPhone(phone),
       textChannel: textChannelOf(String(formData.get("textChannel") ?? "")),
       message: note,
-      sourceKind,
-      sourceChoice: sourceKind === pickedSource.base ? sourceChoice : null,
+      ...origin,
+      sourceChoice: null,
       /* Whose lead this is, from the moment it is written down. */
       assignedToId: String(formData.get("assignedToId") ?? "") || null,
-      source: sourceKind === "OTHER" ? other || "other" : sourceKind.toLowerCase(),
-      projectName: String(formData.get("projectName") ?? "").trim() || null,
-      // Only meaningful when the lead came from an agent, and ignored
-      // otherwise, so changing the source does not leave a stray name behind.
-      agentId: sourceKind === "AGENT" ? agentId : null,
+      projectId: interest.projectId,
+      projectName: interest.projectName,
+      unitCode: interest.unitCode,
+      budget: interest.budget,
+      purpose: interest.purpose,
       consent: consented,
       consentText: consented ? "Given to the office when the lead was taken" : null,
       status: "NEW",
     })
     .returning({ id: leads.id });
+  await saveInterests(inserted[0].id, interest.rows);
 
   await recordAudit({
     action: "lead.create",
@@ -237,7 +225,7 @@ export async function createLead(
   });
 
   /* The agent who brought them hears that they are with us. */
-  if (sourceKind === "AGENT" && agentId) await letterToAgent("lead", inserted[0].id);
+  if (origin.agentId) await letterToAgent("lead", inserted[0].id);
 
   await flash("said.leadCreated");
   revalidatePath("/leads");
@@ -268,31 +256,119 @@ export async function setLeadStatus(leadId: string, formData: FormData) {
     return;
   }
 
+  /* No answer, Not qualified and Lost say why, from the list, with a few words where they help. */
+  const stop = await readStop(status, formData);
+  if ("error" in stop) {
+    await flash(stop.error, "bad");
+    revalidatePath(`/leads/${leadId}`);
+    return;
+  }
+
   /* Read what it was, so the history says where it moved from rather than only
      where it landed. "Contacted to No response" is the sentence somebody wants
      three weeks later. */
   const [was] = await db
-    .select({ status: leads.status, statusChoice: leads.statusChoice })
+    .select({ status: leads.status, statusChoice: leads.statusChoice, firstContactAt: leads.firstContactAt })
     .from(leads)
     .where(eq(leads.id, leadId))
     .limit(1);
 
   await db
     .update(leads)
-    .set({ status: picked.status, statusChoice: picked.statusChoice, updatedAt: new Date() })
+    .set({
+      status: picked.status,
+      statusChoice: picked.statusChoice,
+      stopReason: stop.reason,
+      stopComment: stop.comment,
+      /* The first move on from New is the first contact, for the time it took. */
+      firstContactAt: was?.firstContactAt ?? (was?.status === "NEW" && picked.status !== "NEW" ? new Date() : null),
+      updatedAt: new Date(),
+    })
     .where(eq(leads.id, leadId));
 
+  const moved = was && shownCode(was.status, was.statusChoice) !== status ? `${shownCode(was.status, was.statusChoice)} to ${status}` : status;
   await recordAudit({
     action: "lead.status",
     entity: "lead",
     entityId: leadId,
-    detail: was && shownCode(was.status, was.statusChoice) !== status ? `${shownCode(was.status, was.statusChoice)} to ${status}` : status,
+    detail: stop.reason ? `${moved}, because ${await englishWord("leadStopReason", stop.reason)}${stop.comment ? `: ${stop.comment}` : ""}` : moved,
     userId: user.id,
     userEmail: user.email,
   });
 
+  await flash("said.statusSet");
   revalidatePath(`/leads/${leadId}`);
   revalidatePath("/leads");
+}
+
+/** The reason a lead stops, asked for No answer, Not qualified and Lost; nothing for any other stage. */
+async function readStop(status: string, formData: FormData): Promise<{ reason: string | null; comment: string | null } | { error: string }> {
+  if (!needsReason(status)) return { reason: null, comment: null };
+  const reason = String(formData.get("stopReason") ?? "").trim();
+  if (!reason || !(await isAllowed("leadStopReason", reason))) return { error: "said.stopReasonNeeded" };
+  const comment = String(formData.get("stopComment") ?? "").trim().slice(0, 500) || null;
+  if (baseOf(reason) === "OTHER" && !comment) return { error: "said.stopCommentNeeded" };
+  return { reason, comment };
+}
+
+/** How they contacted us and where they found us, changed on the lead's own page. */
+export async function saveLeadOrigin(leadId: string, formData: FormData) {
+  const user = await requireUser(["ADMIN"]);
+  const [lead] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
+  if (!lead) return;
+  const read = await readOrigin(formData);
+  if ("error" in read) {
+    await flash(read.error, "bad");
+    revalidatePath(`/leads/${leadId}`);
+    return;
+  }
+  const origin = read.origin;
+  /* A converted lead keeps the older Came from it carried to the client; only the new answers change. */
+  const { sourceKind, source, ...answers } = origin;
+  await db
+    .update(leads)
+    .set({ ...answers, ...(lead.status === "CONVERTED" ? {} : { sourceKind, source, sourceChoice: null }), updatedAt: new Date() })
+    .where(eq(leads.id, leadId));
+  await recordAudit({
+    action: "lead.origin",
+    entity: "lead",
+    entityId: leadId,
+    detail: `${await englishWord("leadContact", origin.contactMethod)}, found us: ${await englishWord("leadFoundUs", origin.foundUs)}`,
+    userId: user.id,
+    userEmail: user.email,
+  });
+  await flash("said.saved");
+  revalidatePath(`/leads/${leadId}`);
+  revalidatePath("/leads");
+}
+
+/** The developments and apartments a lead asked about, its budget and purpose. */
+export async function saveLeadInterest(leadId: string, formData: FormData) {
+  const user = await requireUser(["ADMIN"]);
+  if (await refuseForClient(leadId)) return;
+  const interest = await readInterest(formData);
+  await db
+    .update(leads)
+    .set({
+      projectId: interest.projectId,
+      projectName: interest.projectName,
+      unitCode: interest.unitCode,
+      budget: interest.budget,
+      purpose: interest.purpose,
+      updatedAt: new Date(),
+    })
+    .where(eq(leads.id, leadId));
+  await saveInterests(leadId, interest.rows);
+  await recordAudit({
+    action: "lead.interest",
+    entity: "lead",
+    entityId: leadId,
+    detail: [interest.projectName, interest.unitCode].filter(Boolean).join(": ") || "no development",
+    userId: user.id,
+    userEmail: user.email,
+  });
+  await flash("said.saved");
+  revalidatePath(`/leads/${leadId}`);
 }
 
 /**
@@ -579,6 +655,8 @@ export async function setLeadStatusInline(
   const picked = await readStatus(status);
   if (!picked) return { error: "Unknown status" };
   if (await isClientNow(leadId)) return { error: "This lead is a client now, so it is changed on the client." };
+  /* These three ask why, which the list has no room for: the lead's own page asks. */
+  if (needsReason(status)) return { error: "Open the lead to give the reason for this stage." };
 
   const [before] = await db.select().from(leads).where(eq(leads.id, leadId)).limit(1);
   if (!before) return { error: "That lead is gone" };
@@ -612,7 +690,14 @@ export async function setLeadStatusInline(
 
   await db
     .update(leads)
-    .set({ status: picked.status, statusChoice: picked.statusChoice, updatedAt: new Date() })
+    .set({
+      status: picked.status,
+      statusChoice: picked.statusChoice,
+      stopReason: null,
+      stopComment: null,
+      firstContactAt: before.firstContactAt ?? (before.status === "NEW" ? new Date() : null),
+      updatedAt: new Date(),
+    })
     .where(eq(leads.id, leadId));
 
   await recordAudit({
@@ -694,6 +779,12 @@ export async function bulkLeadStatus(formData: FormData) {
   }
 
   const chosen = await readStatus(status);
+  /* No answer, Not qualified and Lost ask why, one lead at a time. */
+  if (chosen && needsReason(status)) {
+    await flash("said.stopReasonOneByOne", "bad");
+    revalidatePath("/leads");
+    return;
+  }
   if (!chosen || ids.length === 0) {
     await flash("said.nothingChosen", "bad");
     revalidatePath("/leads");
@@ -706,7 +797,14 @@ export async function bulkLeadStatus(formData: FormData) {
 
   await db
     .update(leads)
-    .set({ status: chosen.status, statusChoice: chosen.statusChoice, updatedAt: new Date() })
+    .set({
+      status: chosen.status,
+      statusChoice: chosen.statusChoice,
+      stopReason: null,
+      stopComment: null,
+      firstContactAt: sql`coalesce(${leads.firstContactAt}, case when ${leads.status} = 'NEW' then now() else null end)`,
+      updatedAt: new Date(),
+    })
     .where(
       inArray(
         leads.id,
@@ -1036,17 +1134,13 @@ export async function saveLeadDetails(
       lastName: text("lastName"),
       email,
       phone,
-      interest: text("interest"),
-      projectName: text("projectName"),
-      unitCode: text("unitCode"),
-      budget: text("budget"),
-      country: text("country"),
+      country: text("country") ?? (phone && phone !== lead.phone ? countryFromPhone(phone) : lead.country),
       message: text("message"),
       updatedAt: new Date(),
     })
     .where(eq(leads.id, leadId));
 
-  const changed = (["firstName", "lastName", "email", "phone", "interest", "projectName", "unitCode", "budget", "country", "message"] as const)
+  const changed = (["firstName", "lastName", "email", "phone", "country", "message"] as const)
     .filter((key) => (lead[key] ?? null) !== text(key))
     .join(", ");
   await recordAudit({

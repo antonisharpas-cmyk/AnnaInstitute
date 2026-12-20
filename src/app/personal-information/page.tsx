@@ -9,6 +9,8 @@ import { bedroomsWords } from "@/lib/bedrooms";
 import { QR_FORM, formToken } from "@/lib/formGuard";
 import { sendPersonalInformation } from "./actions";
 import InterestPicker, { type Development } from "./InterestPicker";
+import FoundUsField from "./FoundUsField";
+import { baseOf, listEntries } from "@/lib/choices";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +50,10 @@ export default async function PersonalInformationPage({
       .orderBy(asc(units.code))
       .catch(() => [] as { id: string; projectId: string; code: string; floor: string | null; bedrooms: string | null }[]),
   ]);
+  /* Where they found us, in English, as the office has the list in the Builder. */
+  const foundUs = (await listEntries("leadFoundUs"))
+    .filter((one) => one.active && !one.auto)
+    .map((one) => ({ value: one.code, label: one.labelEn?.trim() || one.defaultEn, other: baseOf(one.code) === "OTHER" }));
   const developments: Development[] = buildings.map((one) => ({
     id: one.id,
     name: one.name,
@@ -120,6 +126,7 @@ export default async function PersonalInformationPage({
                   <label className="label" htmlFor="country">Country</label>
                   <input id="country" name="country" autoComplete="country-name" className="input" />
                 </div>
+                <FoundUsField options={foundUs} />
                 {developments.length > 0 ? (
                   <div>
                     <label className="label" htmlFor="interest">Interested in</label>

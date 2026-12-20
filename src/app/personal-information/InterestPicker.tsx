@@ -18,10 +18,41 @@ export type Development = {
  * what most visitors mean. What is ticked travels as plain form fields, so the
  * form still works the same way it always did.
  */
-export default function InterestPicker({ developments }: { developments: Development[] }) {
+/** The picker's words: English on the public page, the office's language in the CRM. */
+export type InterestWords = {
+  any: string;
+  many: string;
+  done: string;
+  noneFree: string;
+  anyApartment: string;
+  manyApartments: string;
+  apartmentsOf: string;
+};
+
+const ENGLISH: InterestWords = {
+  any: "Any of our developments",
+  many: "{n} developments",
+  done: "Done",
+  noneFree: "No apartment is available right now",
+  anyApartment: "Any apartment",
+  manyApartments: "{n} apartments",
+  apartmentsOf: "{name}: apartments",
+};
+
+export default function InterestPicker({
+  developments,
+  words = ENGLISH,
+  initialProjects = [],
+  initialUnits = [],
+}: {
+  developments: Development[];
+  words?: InterestWords;
+  initialProjects?: string[];
+  initialUnits?: string[];
+}) {
   const [open, setOpen] = useState(false);
-  const [projects, setProjects] = useState<string[]>([]);
-  const [units, setUnits] = useState<string[]>([]);
+  const [projects, setProjects] = useState<string[]>(initialProjects);
+  const [units, setUnits] = useState<string[]>(initialUnits);
   const [openUnits, setOpenUnits] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
@@ -56,10 +87,10 @@ export default function InterestPicker({ developments }: { developments: Develop
   const chosen = developments.filter((one) => projects.includes(one.id));
   const says =
     chosen.length === 0
-      ? "Any of our developments"
+      ? words.any
       : chosen.length <= 2
         ? chosen.map((one) => one.name).join(", ")
-        : `${chosen.length} developments`;
+        : words.many.replace("{n}", String(chosen.length));
 
   return (
     <div ref={box} className="space-y-2" data-interest-picker>
@@ -82,7 +113,7 @@ export default function InterestPicker({ developments }: { developments: Develop
           <span className="block truncate pr-6">{says}</span>
         </button>
         {open ? (
-          <div className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-brand-line bg-white p-1 shadow-lg" role="group">
+          <div className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-brand-line bg-brand-paper p-1 shadow-lg" role="group">
             {developments.map((one) => (
               <label key={one.id} className="flex cursor-pointer items-center gap-3 rounded px-3 py-2.5 text-base hover:bg-brand-surface">
                 <input
@@ -100,7 +131,7 @@ export default function InterestPicker({ developments }: { developments: Develop
               className="mt-1 w-full rounded px-3 py-2 text-sm font-semibold text-brand-teal-dark hover:bg-brand-surface"
               onClick={() => setOpen(false)}
             >
-              Done
+              {words.done}
             </button>
           </div>
         ) : null}
@@ -111,21 +142,21 @@ export default function InterestPicker({ developments }: { developments: Develop
         const mine = one.units.filter((unit) => units.includes(unit.id));
         const label =
           one.units.length === 0
-            ? "No apartment is available right now"
+            ? words.noneFree
             : mine.length === 0
-              ? "Any apartment"
+              ? words.anyApartment
               : mine.length <= 3
                 ? mine.map((unit) => unit.label.split(",")[0]).join(", ")
-                : `${mine.length} apartments`;
+                : words.manyApartments.replace("{n}", String(mine.length));
         return (
           <div key={one.id} className="rounded-lg border border-brand-line bg-brand-surface p-3" data-units-for={one.name}>
             <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-brand-graphite/70">
-              {one.name}: apartments
+              {words.apartmentsOf.replace("{name}", one.name)}
             </p>
             <div className="relative">
               <button
                 type="button"
-                className="select w-full bg-white text-left"
+                className="select w-full bg-brand-paper text-left"
                 disabled={one.units.length === 0}
                 aria-expanded={openUnits === one.id}
                 onClick={() => setOpenUnits((now) => (now === one.id ? null : one.id))}
@@ -134,7 +165,7 @@ export default function InterestPicker({ developments }: { developments: Develop
                 <span className="block truncate pr-6">{label}</span>
               </button>
               {openUnits === one.id ? (
-                <div className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-brand-line bg-white p-1 shadow-lg" role="group">
+                <div className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-brand-line bg-brand-paper p-1 shadow-lg" role="group">
                   {one.units.map((unit) => (
                     <label key={unit.id} className="flex cursor-pointer items-center gap-3 rounded px-3 py-2.5 text-base hover:bg-brand-surface">
                       <input
@@ -152,7 +183,7 @@ export default function InterestPicker({ developments }: { developments: Develop
                     className="mt-1 w-full rounded px-3 py-2 text-sm font-semibold text-brand-teal-dark hover:bg-brand-surface"
                     onClick={() => setOpenUnits(null)}
                   >
-                    Done
+                    {words.done}
                   </button>
                 </div>
               ) : null}

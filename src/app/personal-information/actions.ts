@@ -10,6 +10,9 @@ import { QR_CONSENT_TEXT as CONSENT_TEXT } from "@/lib/qrLead";
 import { sendLeadAlert } from "@/lib/leadAlert";
 import { QR_FORM, noteSpam, tokenProblem, wordsProblem } from "@/lib/formGuard";
 import { visitorIp } from "@/lib/loginLimits";
+import { baseOf, isAllowed } from "@/lib/choices";
+import { countryFromPhone } from "@/lib/countries";
+import { saveInterests } from "@/lib/leadOrigin";
 
 /**
  * A person scanning the QR code in the office or at the building.
@@ -68,7 +71,11 @@ export async function sendPersonalInformation(formData: FormData) {
   const message = clean(formData.get("message"), 1000);
   const consent = formData.get("consent") === "on";
 
-  const spam = wordsProblem([firstName, lastName, country], message);
+  const pickedFoundUs = clean(formData.get("foundUs"), 120);
+  const foundUs = pickedFoundUs && (await isAllowed("leadFoundUs", pickedFoundUs)) ? pickedFoundUs : null;
+  const foundUsOther = foundUs && baseOf(foundUs) === "OTHER" ? clean(formData.get("foundUsOther"), 200) : null;
+
+  const spam = wordsProblem([firstName, lastName, country, foundUsOther], message);
   if (spam) robot(spam);
 
   const emailOk = !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -120,7 +127,7 @@ export async function sendPersonalInformation(formData: FormData) {
       lastName,
       email,
       phone,
-      country,
+      country: country ?? countryFromPhone(phone),
       message,
       interest,
       projectName,
@@ -128,6 +135,10 @@ export async function sendPersonalInformation(formData: FormData) {
       unitCode,
       sourceKind: "OTHER",
       source: "QR code",
+      /* The QR code page is a way of contacting us of its own; where they found us, they said. */
+      contactMethod: "QR_CODE",
+      foundUs,
+      foundUsOther,
       formName: "Personal information (QR code)",
       pageUrl: "/personal-information",
       consent,
@@ -135,6 +146,14 @@ export async function sendPersonalInformation(formData: FormData) {
       remoteIp: ip === "local" ? null : ip,
     })
     .returning({ id: leads.id });
+  /* Each development ticked, with the apartments ticked in it, as a list the report can count. */
+  await saveInterests(
+    row.id,
+    ordered.flatMap((one): { projectId: string; unitId: string | null }[] => {
+      const theirs = flats.filter((flat) => flat.projectId === one.id);
+      return theirs.length ? theirs.map((flat) => ({ projectId: one.id, unitId: flat.id })) : [{ projectId: one.id, unitId: null }];
+    }),
+  ).catch(() => {});
 
   await recordAudit({
     action: "lead.received",

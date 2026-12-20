@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { COUNTRIES, joinPhone, splitPhone } from "@/lib/countries";
 
 /**
@@ -18,6 +18,7 @@ export default function PhoneField({
   className = "",
   placeholder = "99 123456",
   otherLabel = "Other (type the + code)",
+  onCountry,
 }: {
   name: string;
   id?: string;
@@ -26,11 +27,21 @@ export default function PhoneField({
   className?: string;
   placeholder?: string;
   otherLabel?: string;
+  /** Told the country of the number, in English, once there is a number to tell it from. */
+  onCountry?: (name: string) => void;
 }) {
   const start = splitPhone(defaultValue);
   const [iso, setIso] = useState(start.iso);
   const [rest, setRest] = useState(start.rest);
   const value = joinPhone(iso, rest);
+  useEffect(() => {
+    if (!onCountry || !rest.trim()) return;
+    /* A number typed with its own + says its country whatever the picker shows. */
+    const real = rest.trim().startsWith("+") || rest.trim().startsWith("00") || iso === "OTHER" ? splitPhone(rest).iso : iso;
+    const country = COUNTRIES.find((one) => one.iso === real);
+    if (country) onCountry(country.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [iso, rest]);
   return (
     <div className={`flex gap-2 ${className}`} data-phone-field={name}>
       <select

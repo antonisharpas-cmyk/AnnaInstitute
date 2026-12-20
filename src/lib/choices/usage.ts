@@ -13,6 +13,12 @@ import { listEntries } from "./index";
 const WHERE: Record<ListKey, string> = {
   leadStatus: "select coalesce(status_choice, status::text) as code from leads where deleted_at is null",
   leadSource: "select coalesce(source_choice, source_kind::text) as code from leads where deleted_at is null",
+  leadContact: "select contact_method as code from leads where deleted_at is null and contact_method is not null",
+  leadFoundUs: "select found_us as code from leads where deleted_at is null and found_us is not null",
+  leadWebSource: "select web_source as code from leads where deleted_at is null and web_source is not null",
+  leadBudget: "select budget as code from leads where deleted_at is null and budget is not null",
+  leadPurpose: "select purpose as code from leads where deleted_at is null and purpose is not null",
+  leadStopReason: "select stop_reason as code from leads where deleted_at is null and stop_reason is not null",
   clientSource: "select coalesce(source_choice, source::text) as code from clients where deleted_at is null",
   idType: "select coalesce(id_type_choice, id_type::text) as code from clients where deleted_at is null and id_type is not null",
   projectStatus: "select coalesce(status_choice, status::text) as code from projects",

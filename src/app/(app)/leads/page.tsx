@@ -37,6 +37,8 @@ import BulkBar from "@/components/BulkBar";
 import RowKeys from "@/components/RowKeys";
 import { InlineSelect } from "@/components/Inline";
 import { bulkLeadBin, bulkLeadStatus, setLeadStatusInline } from "./actions";
+import { moveViewingStages } from "@/lib/leadOrigin";
+import { needsReason } from "@/lib/leadOriginRules";
 
 const PER_PAGE = 20;
 /**
@@ -78,6 +80,8 @@ export default async function LeadsPage({
   const params = await searchParams;
   const user = await requireUser(["ADMIN"]);
   const { locale, t } = await getTranslator();
+  /* An appointment booked or done moves its lead on by itself, before the list is read. */
+  await moveViewingStages();
 
   /**
    * Coming back to the list as it was left.
@@ -141,7 +145,8 @@ export default async function LeadsPage({
      filters find the old ones too; the pickers offer only what is active. */
   const everyStatus = await optionsFor("leadStatus", t, { everything: true });
   const everySource = await optionsFor("leadSource", t, { everything: true });
-  const pickable = (await optionsFor("leadStatus", t)).filter((one) => one.value !== "CONVERTED");
+  /* No answer, Not qualified and Lost ask for a reason, so they are set on the lead's own page, not from the list. */
+  const pickable = (await optionsFor("leadStatus", t)).filter((one) => one.value !== "CONVERTED" && !needsReason(one.value));
   const statusOptions = [
     ...everyStatus.filter((one) => one.value === "NEW"),
     ...pickable,
@@ -430,8 +435,15 @@ export default async function LeadsPage({
 
                       {on("source") ? (
                         <td className="text-xs">
-                          <div>{t(`leads.source.${shownCode(r.lead.sourceKind, r.lead.sourceChoice)}` as MessageKey)}</div>
-                          {r.lead.sourceKind === "OTHER" && r.lead.source ? (
+                          {/* How they contacted us and where they found us; the older Came from on leads that have neither. */}
+                          {r.lead.contactMethod ? (
+                            <div>{t(`leads.contactBy.${r.lead.contactMethod}` as MessageKey)}</div>
+                          ) : (
+                            <div>{t(`leads.source.${shownCode(r.lead.sourceKind, r.lead.sourceChoice)}` as MessageKey)}</div>
+                          )}
+                          {r.lead.foundUs ? (
+                            <div className="text-brand-graphite/60">{t(`leads.foundUsBy.${r.lead.foundUs}` as MessageKey)}</div>
+                          ) : r.lead.sourceKind === "OTHER" && r.lead.source ? (
                             <div className="text-brand-graphite/60">{r.lead.source}</div>
                           ) : null}
                           {r.lead.utmCampaign ? (

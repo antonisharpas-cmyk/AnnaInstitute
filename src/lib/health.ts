@@ -449,6 +449,16 @@ const NEEDS: { probe: string; what: string; migration: string }[] = [
     migration: "0093",
   },
   {
+    probe: "select contact_method, found_us, web_source, purpose, stop_reason, first_contact_at from leads limit 1",
+    what: "how each lead contacted us and where they found us",
+    migration: "0097",
+  },
+  {
+    probe: "select lead_id, project_id, unit_id from lead_interests limit 1",
+    what: "the developments and apartments each lead asked about",
+    migration: "0097",
+  },
+  {
     probe: "select text, start_day, end_day, yearly from calendar_notes limit 1",
     what: "the notes on the calendar",
     migration: "0096",

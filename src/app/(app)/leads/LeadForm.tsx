@@ -1,12 +1,13 @@
 "use client";
 
-import { baseOf } from "@/lib/choices/lists";
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import SubmitButton from "@/components/SubmitButton";
-import SearchSelect from "@/components/SearchSelect";
 import type { LeadFormState } from "./actions";
 import PhoneField from "@/components/PhoneField";
+import LeadOriginFields, { type OriginLabels } from "@/components/leads/LeadOriginFields";
+import InterestPicker, { type Development, type InterestWords } from "@/app/personal-information/InterestPicker";
+import { isWebsiteForm } from "@/lib/leadOriginRules";
 
 /**
  * A lead typed in by hand.
@@ -27,8 +28,9 @@ export default function LeadForm({
   action,
   labels,
   cancelHref,
-  agents,
   team,
+  origin,
+  interest,
 }: {
   action: (prev: LeadFormState, formData: FormData) => Promise<LeadFormState>;
   cancelHref: string;
@@ -41,35 +43,53 @@ export default function LeadForm({
     textBy: string;
     /** "None": no texts at all. */
     textNone: string;
-    source: string;
-    sourceOther: string;
-    sourceOtherHint: string;
-    project: string;
-    projectHint: string;
     note: string;
     noteHint: string;
+    /** The note's name when the lead is a website form: what they wrote in it. */
+    theyWrote: string;
+    theyWroteHint: string;
     contactNote: string;
-    agent: string;
-    chooseAgent: string;
-    searchAgent: string;
-    noMatch: string;
     consent: string;
     consentHint: string;
     save: string;
     cancel: string;
-    sources: { value: string; label: string }[];
     /** Whose lead this is. */
     assignedTo: string;
     nobody: string;
+    country: string;
+    countryHint: string;
+    development: string;
+    budget: string;
+    purpose: string;
+    choose: string;
+    whereFrom: string;
+    whatAbout: string;
   };
-  /** Every agent who can be named, for the picker that appears on demand. */
-  agents: { id: string; name: string }[];
   /** The office, for the person the lead belongs to. */
   team: { id: string; name: string }[];
+  /** The two questions and who can be named as introducing them. */
+  origin: {
+    contactOptions: { value: string; label: string }[];
+    foundUsOptions: { value: string; label: string }[];
+    webSourceOptions: { value: string; label: string }[];
+    agents: { id: string; name: string; phone: string; email: string }[];
+    clients: { id: string; name: string; phone: string; email: string }[];
+    labels: OriginLabels;
+  };
+  /** The developments with their apartments, the budgets and the purposes. */
+  interest: {
+    developments: Development[];
+    words: InterestWords;
+    budgets: { value: string; label: string }[];
+    purposes: { value: string; label: string }[];
+  };
 }) {
   const [state, formAction] = useActionState(action, null);
   const was = state?.values ?? {};
-  const [source, setSource] = useState(was.sourceKind ?? "WEBSITE");
+  const [contact, setContact] = useState(was.contactMethod ?? "");
+  /* The country follows the phone's code until somebody types a country of their own. */
+  const [country, setCountry] = useState(was.country ?? "");
+  const [countryTyped, setCountryTyped] = useState(Boolean(was.country));
 
   return (
     /*
@@ -126,7 +146,31 @@ export default function LeadForm({
           <label className="label" htmlFor="phone">
             {labels.phone}
           </label>
-          <PhoneField id="phone" name="phone" defaultValue={was.phone} />
+          <PhoneField
+            id="phone"
+            name="phone"
+            defaultValue={was.phone}
+            onCountry={(name) => {
+              if (!countryTyped && name) setCountry(name);
+            }}
+          />
+        </div>
+        <div>
+          <label className="label" htmlFor="country">
+            {labels.country}
+          </label>
+          <input
+            id="country"
+            name="country"
+            value={country}
+            onChange={(event) => {
+              setCountry(event.target.value);
+              setCountryTyped(true);
+            }}
+            className="input"
+            data-lead-country
+          />
+          <p className="mt-1 text-xs text-brand-graphite/60">{labels.countryHint}</p>
         </div>
         <div>
           <label className="label" htmlFor="textChannel">
@@ -141,87 +185,62 @@ export default function LeadForm({
 
       <p className="text-xs text-brand-graphite/60">{labels.contactNote}</p>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="sourceKind">
-            {labels.source}
-          </label>
-          <select
-            id="sourceKind"
-            name="sourceKind"
-            value={source}
-            onChange={(event) => setSource(event.target.value)}
-            className="select"
-          >
-            {labels.sources.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+      {/* Where it came from: how they contacted us, where they found us, who introduced them. */}
+      <fieldset className="space-y-2 border-t border-brand-line pt-3">
+        <legend className="label">{labels.whereFrom}</legend>
+        <LeadOriginFields
+          contactOptions={origin.contactOptions}
+          foundUsOptions={origin.foundUsOptions}
+          webSourceOptions={origin.webSourceOptions}
+          agents={origin.agents}
+          clients={origin.clients}
+          labels={origin.labels}
+          initial={was}
+          onContactChange={setContact}
+        />
+      </fieldset>
 
-        {/*
-          What the lead is about, always.
-
-          It used to be swapped out for "where exactly" as soon as the source
-          was Other, so the one lead where somebody walked in off the street
-          and asked about Quattro 201 and 202 was the one with nowhere to write
-          that down. The two questions are different: what they are asking about
-          and how they reached us, so both are here and Other adds a field
-          rather than taking one away.
-        */}
+      {/* What they asked about: the developments, the apartments in them, the budget and the purpose. */}
+      <fieldset className="space-y-3 border-t border-brand-line pt-3">
+        <legend className="label">{labels.whatAbout}</legend>
         <div>
-          <label className="label" htmlFor="projectName">
-            {labels.project}
-          </label>
-          <input
-            id="projectName"
-            name="projectName"
-            defaultValue={was.projectName ?? ""}
-            placeholder={labels.projectHint}
-            className="input"
+          <p className="label">{labels.development}</p>
+          <InterestPicker
+            developments={interest.developments}
+            words={interest.words}
+            initialProjects={(was.projects ?? "").split(",").filter(Boolean)}
+            initialUnits={(was.units ?? "").split(",").filter(Boolean)}
           />
         </div>
-
-        {/*
-          Straight under the source, because they answer it: which agent, or
-          where exactly. The agent box has its own search, since the list of
-          agents is long.
-        */}
-        {baseOf(source) === "AGENT" ? (
-          <div className="sm:col-start-1" data-lead-agent>
-            <label className="label" htmlFor="agentId">
-              {labels.agent}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor="budget">
+              {labels.budget}
             </label>
-            <SearchSelect
-              id="agentId"
-              name="agentId"
-              required
-              defaultValue={was.agentId ?? ""}
-              choose={labels.chooseAgent}
-              searchPlaceholder={labels.searchAgent}
-              noMatch={labels.noMatch}
-              options={agents.map((agent) => ({ value: agent.id, label: agent.name }))}
-            />
+            <select id="budget" name="budget" defaultValue={was.budget ?? ""} className="select">
+              <option value="">{labels.choose}</option>
+              {interest.budgets.map((one) => (
+                <option key={one.value} value={one.value}>
+                  {one.label}
+                </option>
+              ))}
+            </select>
           </div>
-        ) : null}
-
-        {source === "OTHER" ? (
-          <div className="sm:col-start-1">
-            <label className="label" htmlFor="sourceOther">
-              {labels.sourceOther}
+          <div>
+            <label className="label" htmlFor="purpose">
+              {labels.purpose}
             </label>
-            <input
-              id="sourceOther"
-              name="sourceOther"
-              defaultValue={was.sourceOther ?? ""}
-              placeholder={labels.sourceOtherHint}
-              className="input"
-            />
+            <select id="purpose" name="purpose" defaultValue={was.purpose ?? ""} className="select">
+              <option value="">{labels.choose}</option>
+              {interest.purposes.map((one) => (
+                <option key={one.value} value={one.value}>
+                  {one.label}
+                </option>
+              ))}
+            </select>
           </div>
-        ) : null}
-      </div>
+        </div>
+      </fieldset>
 
       {/*
         Whose lead this is.
@@ -266,7 +285,7 @@ export default function LeadForm({
 
       <div>
         <label className="label" htmlFor="message">
-          {labels.note}
+          {isWebsiteForm(contact) ? labels.theyWrote : labels.note}
         </label>
         <textarea
           id="message"
@@ -275,7 +294,7 @@ export default function LeadForm({
           rows={4}
           className="input"
         />
-        <p className="mt-1 text-xs text-brand-graphite/60">{labels.noteHint}</p>
+        <p className="mt-1 text-xs text-brand-graphite/60">{isWebsiteForm(contact) ? labels.theyWroteHint : labels.noteHint}</p>
       </div>
 
       <div className="flex flex-wrap gap-2">

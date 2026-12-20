@@ -40,6 +40,7 @@ import SubmitButton from "@/components/SubmitButton";
 import PersonalInfo from "./PersonalInfo";
 import WishesAndVisits from "./WishesAndVisits";
 import PartyInvoices from "@/components/PartyInvoices";
+import LeadOriginSummary from "@/components/leads/LeadOriginSummary";
 import TextChannelSwitch from "@/components/TextChannelSwitch";
 import { textChannelOf } from "@/lib/textChannel";
 import { LoanCard, SecondBuyerCard } from "./BuyerCards";
@@ -1133,11 +1134,10 @@ export default async function ClientPage({
                 {[fromLead.firstName, fromLead.lastName].filter(Boolean).join(" ") ||
                   t("leads.title")}
               </Link>
-              <span className="ml-2 text-xs text-brand-graphite/60">
-                {t(`leads.source.${shownCode(fromLead.sourceKind, fromLead.sourceChoice)}` as MessageKey)}
-                {fromLead.source ? ` . ${fromLead.source}` : ""}
-              </span>
+              <span className="ml-2 text-xs text-brand-graphite/60">{t("leads.openOriginalLead")}</span>
             </p>
+            {/* How they contacted us, where they found us, who introduced them: the channel behind the sale. */}
+            <LeadOriginSummary lead={fromLead} t={t} />
 
             {/*
               What the lead said, and everything the office wrote about it,

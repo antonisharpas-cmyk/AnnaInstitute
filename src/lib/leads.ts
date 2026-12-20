@@ -24,6 +24,7 @@ import {
   clients,
   leadNotes,
   leads,
+  messages,
   projects,
   teamMembers,
   users,
@@ -107,6 +108,12 @@ export const LEAD_STATUSES = [
   "NEW",
   "CONTACTED",
   "NO_RESPONSE",
+  "NOT_QUALIFIED",
+  "VIEWING_BOOKED",
+  "VIEWING_DONE",
+  "RESERVATION",
+  "SALE",
+  "LOST",
   "ACTIVE",
   "ON_HOLD",
   "NOT_INTERESTED",
@@ -118,6 +125,12 @@ export const LEAD_STATUSES = [
 export const CHOOSABLE_LEAD_STATUSES = [
   "CONTACTED",
   "NO_RESPONSE",
+  "NOT_QUALIFIED",
+  "VIEWING_BOOKED",
+  "VIEWING_DONE",
+  "RESERVATION",
+  "SALE",
+  "LOST",
   "ACTIVE",
   "ON_HOLD",
   "NOT_INTERESTED",
@@ -189,7 +202,28 @@ export function readLeadPayload(payload: Record<string, unknown>) {
     utmCampaign: pick(payload, ["utmCampaign", "utm_campaign"]),
     consent: truthy(payload.consent ?? payload.marketingConsent ?? payload.marketing_opt_in),
     consentText: pick(payload, ["consentText", "consent_text"], LIMITS.long),
+    /* A lead the website posts came by its form; its source, campaign and ad from the tracking it carries. */
+    contactMethod: "WEBSITE",
+    webSource: webSourceFrom(pick(payload, ["utmSource", "utm_source"]), pick(payload, ["utmMedium", "utm_medium"]), pick(payload, ["referrer", "referer", "ref"], LIMITS.long)),
+    webCampaign: pick(payload, ["utmCampaign", "utm_campaign"]),
+    webAd: pick(payload, ["utmContent", "utm_content", "adName", "ad"]),
   };
+}
+
+/** Where a website visit came from, by its tracking: an ad, Google or social without one, or direct. */
+function webSourceFrom(source: string | null, medium: string | null, referrer: string | null): string {
+  const s = (source ?? "").toLowerCase();
+  const m = (medium ?? "").toLowerCase();
+  const r = (referrer ?? "").toLowerCase();
+  const paid = /cpc|ppc|paid|ads?$|display|cpm/.test(m);
+  const social = /facebook|instagram|fb|ig|meta/.test(s) || /facebook|instagram/.test(r);
+  const google = /google/.test(s) || /google\./.test(r);
+  if (paid && google) return "GOOGLE_ADS";
+  if (paid && social) return "META_ADS";
+  if (google) return "GOOGLE";
+  if (social) return "SOCIAL";
+  if (!s && !r) return "DIRECT";
+  return "OTHER";
 }
 
 /** The project a lead names, matched on the developments we actually have. */
@@ -399,7 +433,7 @@ export async function newLeadCount() {
 }
 
 export const leadStatusTone = (status: string) =>
-  status === "CONVERTED" || status === "ACTIVE"
+  ["CONVERTED", "ACTIVE", "VIEWING_BOOKED", "VIEWING_DONE", "RESERVATION", "SALE"].includes(status)
     ? "good"
     : status === "NEW" || status === "ON_HOLD" || status === "NO_RESPONSE"
       ? "warn"
@@ -525,8 +559,11 @@ export async function historyForLead(leadId: string): Promise<HistoryLine[]> {
   const WORDS: Record<string, string> = {
     "lead.create": "The lead was written down",
     "lead.update": "The lead was edited",
-    "lead.status": "The status was moved",
-    "lead.status.bulk": "The status was moved",
+    "lead.status": "The stage was moved",
+    "lead.status.bulk": "The stage was moved",
+    "lead.status.auto": "The stage moved by itself",
+    "lead.origin": "Where it came from was changed",
+    "lead.interest": "What they are asking about was changed",
     "lead.assigned": "A team member was assigned",
     "lead.note": "A note was written",
     "lead.note.remove": "A note was taken off",
@@ -549,12 +586,22 @@ export async function historyForLead(leadId: string): Promise<HistoryLine[]> {
   const KIND: Record<string, string> = {
     "lead.status": "status",
     "lead.status.bulk": "status",
+    "lead.status.auto": "status",
     "lead.assigned": "assigned",
     "lead.note": "note",
     "lead.converted": "converted",
   };
 
-  return rows.map(({ log }) => ({
+  /* Every email and SMS that went to this lead, from the reminder to a campaign. */
+  const sent = await db
+    .select({ id: messages.id, channel: messages.channel, subject: messages.subject, status: messages.status, at: messages.createdAt, sentAt: messages.sentAt })
+    .from(messages)
+    .where(eq(messages.leadId, leadId))
+    .orderBy(desc(messages.createdAt))
+    .limit(200)
+    .catch(() => []);
+
+  const lines: HistoryLine[] = rows.map(({ log }) => ({
     id: log.id,
     at: log.createdAt,
     kind: KIND[log.action] ?? (log.action.startsWith("lead.followUp") ? "followUp" : "other"),
@@ -562,4 +609,15 @@ export async function historyForLead(leadId: string): Promise<HistoryLine[]> {
     detail: log.detail,
     who: log.userEmail,
   }));
+  for (const one of sent) {
+    lines.push({
+      id: `m-${one.id}`,
+      at: one.sentAt ?? one.at,
+      kind: "message",
+      said: one.channel === "EMAIL" ? "An email was sent" : `${one.channel === "SMS" ? "An SMS" : `A ${one.channel.toLowerCase()} message`} was sent`,
+      detail: [one.subject, one.status === "SENT" ? null : one.status.toLowerCase()].filter(Boolean).join(", ") || null,
+      who: null,
+    });
+  }
+  return lines.sort((a, b) => b.at.getTime() - a.at.getTime());
 }

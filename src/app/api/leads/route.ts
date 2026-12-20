@@ -4,6 +4,7 @@ import { leads } from "@/db/schema";
 import { keyFromRequest, touchApiKey } from "@/lib/apiKeys";
 import { matchProject, readLeadPayload, recentDuplicate } from "@/lib/leads";
 import { recordAudit } from "@/lib/audit";
+import { saveInterests } from "@/lib/leadOrigin";
 
 /**
  * Where the website posts a lead.
@@ -114,6 +115,8 @@ export async function POST(request: Request) {
       remoteIp: callerIp(request),
     })
     .returning({ id: leads.id });
+  /* The development it named, as a line the report counts. */
+  if (projectId) await saveInterests(inserted[0].id, [{ projectId, unitId: null }]).catch(() => {});
 
   await recordAudit({
     action: "lead.received",

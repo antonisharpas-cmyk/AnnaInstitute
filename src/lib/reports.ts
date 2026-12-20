@@ -221,6 +221,16 @@ export function rangeFrom(params: { period?: string; from?: string; to?: string 
   if (period === "ytd") {
     return { range: { from: new Date(now.getFullYear(), 0, 1), to: end }, period };
   }
+  /* A month at a time, for the monthly report: this one so far, or the last one whole. */
+  if (period === "month") {
+    return { range: { from: new Date(now.getFullYear(), now.getMonth(), 1), to: end }, period };
+  }
+  if (period === "lastMonth") {
+    return {
+      range: { from: new Date(now.getFullYear(), now.getMonth() - 1, 1), to: new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59) },
+      period,
+    };
+  }
   if (period === "24m") {
     return {
       range: { from: new Date(now.getFullYear(), now.getMonth() - 23, 1), to: end },

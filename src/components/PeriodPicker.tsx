@@ -28,6 +28,7 @@ export default function PeriodPicker({
   defaultPeriod = "12m",
   extra,
   extras,
+  presetsFirst,
 }: {
   basePath: string;
   period: string;
@@ -81,9 +82,12 @@ export default function PeriodPicker({
   extra?: Extra;
   /** Several filters of the report's own, side by side. */
   extras?: Extra[];
+  /** Periods of the report's own, before the usual four: this month and last month, say. */
+  presetsFirst?: { key: string; label: string }[];
 }) {
   const more = [...(extras ?? []), ...(extra ? [extra] : [])];
   const presets = [
+    ...(presetsFirst ?? []),
     { key: "12m", label: labels.last12 },
     { key: "24m", label: labels.last24 },
     { key: "ytd", label: labels.thisYear },

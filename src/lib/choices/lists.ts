@@ -22,6 +22,12 @@
 export type ListKey =
   | "leadStatus"
   | "leadSource"
+  | "leadContact"
+  | "leadFoundUs"
+  | "leadWebSource"
+  | "leadBudget"
+  | "leadPurpose"
+  | "leadStopReason"
   | "clientSource"
   | "idType"
   | "projectStatus"
@@ -64,12 +70,114 @@ export const LISTS: ListDef[] = [
     builtins: [
       { code: "NEW", auto: true },
       { code: "CONTACTED", locked: true },
-      { code: "NO_RESPONSE" },
+      { code: "NO_RESPONSE", locked: true },
+      { code: "NOT_QUALIFIED", locked: true },
+      { code: "VIEWING_BOOKED", locked: true },
+      { code: "VIEWING_DONE", locked: true },
+      { code: "RESERVATION", locked: true },
+      { code: "SALE", locked: true },
+      { code: "LOST", locked: true },
+      /* The older stages, kept for the leads that hold them; the office can switch them off in the Builder. */
       { code: "ACTIVE" },
       { code: "ON_HOLD" },
       { code: "NOT_INTERESTED" },
       { code: "CONVERTED", auto: true },
       { code: "CLOSED", locked: true },
+    ],
+  },
+  {
+    /* How they contacted us. Website, QR code, Agent and Other are read by the CRM, so they stay. */
+    key: "leadContact",
+    section: "leads",
+    prefix: "leads.contactBy",
+    builtins: [
+      { code: "WEBSITE", locked: true },
+      { code: "PHONE" },
+      { code: "WHATSAPP" },
+      { code: "EMAIL" },
+      { code: "SOCIAL_MESSAGE" },
+      { code: "WALK_IN" },
+      { code: "SITE_VISIT" },
+      { code: "PORTAL" },
+      { code: "AGENT", locked: true },
+      { code: "QR_CODE", locked: true },
+      { code: "OTHER", locked: true },
+    ],
+  },
+  {
+    /* Where they found us. Agent, a friend and an existing client ask who introduced them. */
+    key: "leadFoundUs",
+    section: "leads",
+    prefix: "leads.foundUsBy",
+    builtins: [
+      { code: "GOOGLE_SEARCH" },
+      { code: "GOOGLE_MAPS" },
+      { code: "FACEBOOK" },
+      { code: "INSTAGRAM" },
+      { code: "TIKTOK" },
+      { code: "YOUTUBE" },
+      { code: "AI_ASSISTANT" },
+      { code: "PORTAL" },
+      { code: "WEBSITE" },
+      { code: "AGENT", locked: true },
+      { code: "REFERRAL", locked: true },
+      { code: "EXISTING_CLIENT", locked: true },
+      { code: "SITE_SIGN" },
+      { code: "PRINT" },
+      { code: "EVENT" },
+      { code: "OTHER", locked: true },
+    ],
+  },
+  {
+    /* For a website form typed in from its email: where the visit came from. */
+    key: "leadWebSource",
+    section: "leads",
+    prefix: "leads.webSourceOf",
+    builtins: [
+      { code: "GOOGLE_ADS" },
+      { code: "META_ADS" },
+      { code: "GOOGLE" },
+      { code: "SOCIAL" },
+      { code: "DIRECT", locked: true },
+      { code: "OTHER", locked: true },
+    ],
+  },
+  {
+    /* What they mean to spend. Over 400,000 is there to switch on if it is ever needed. */
+    key: "leadBudget",
+    section: "leads",
+    prefix: "leads.budgetRange",
+    builtins: [
+      { code: "B0_100" },
+      { code: "B100_150" },
+      { code: "B150_200" },
+      { code: "B200_250" },
+      { code: "B250_300" },
+      { code: "B300_400" },
+      { code: "B400_PLUS", offByDefault: true },
+    ],
+  },
+  {
+    key: "leadPurpose",
+    section: "leads",
+    prefix: "leads.purposeOf",
+    builtins: [{ code: "OWN_USE" }, { code: "INVESTMENT" }, { code: "HOLIDAY_HOME" }, { code: "NOT_SURE" }],
+  },
+  {
+    /* Why a lead stops: asked for No answer, Not qualified and Lost. */
+    key: "leadStopReason",
+    section: "leads",
+    prefix: "leads.stopReasonOf",
+    builtins: [
+      { code: "NO_ANSWER" },
+      { code: "WRONG_DETAILS" },
+      { code: "BUDGET_LOW" },
+      { code: "RENTING" },
+      { code: "WRONG_AREA" },
+      { code: "NOT_INTERESTED" },
+      { code: "BOUGHT_ELSEWHERE" },
+      { code: "TIMING" },
+      { code: "OTHER", locked: true },
     ],
   },
   {
