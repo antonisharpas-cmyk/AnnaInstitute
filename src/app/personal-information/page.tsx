@@ -52,7 +52,8 @@ export default async function PersonalInformationPage({
   ]);
   /* Where they found us, in English, as the office has the list in the Builder. */
   const foundUs = (await listEntries("leadFoundUs"))
-    .filter((one) => one.active && !one.auto)
+    /* A visitor always knows their own answer, so "Not known yet" is for the office only. */
+    .filter((one) => one.active && !one.auto && baseOf(one.code) !== "UNKNOWN")
     .map((one) => ({ value: one.code, label: one.labelEn?.trim() || one.defaultEn, other: baseOf(one.code) === "OTHER" }));
   const developments: Development[] = buildings.map((one) => ({
     id: one.id,

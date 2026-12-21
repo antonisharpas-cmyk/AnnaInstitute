@@ -102,6 +102,8 @@ export const LISTS: ListDef[] = [
       { code: "AGENT", locked: true },
       { code: "QR_CODE", locked: true },
       { code: "OTHER", locked: true },
+      /* When the person writing the lead down does not know yet; the lead page asks for it until it is answered. */
+      { code: "UNKNOWN", locked: true },
     ],
   },
   {
@@ -126,6 +128,7 @@ export const LISTS: ListDef[] = [
       { code: "PRINT" },
       { code: "EVENT" },
       { code: "OTHER", locked: true },
+      { code: "UNKNOWN", locked: true },
     ],
   },
   {

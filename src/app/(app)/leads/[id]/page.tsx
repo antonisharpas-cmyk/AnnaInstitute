@@ -9,6 +9,7 @@ import LeadOriginFields from "@/components/leads/LeadOriginFields";
 import StageForm from "@/components/leads/StageForm";
 import Disclosure from "@/components/Disclosure";
 import InterestPicker from "@/app/personal-information/InterestPicker";
+import { baseOf } from "@/lib/choices/lists";
 import { getTranslator, type MessageKey } from "@/i18n";
 import { leadStatusTone, notesForLead } from "@/lib/leads";
 import { BackLink, Card, PageHeader, Pill } from "@/components/ui";
@@ -350,8 +351,14 @@ export default async function LeadPage({
           <Card title={t("leads.whereFrom")}>
             {lead.contactMethod ? (
               <Line label={t("leads.howContacted")}>
-                {t(`leads.contactBy.${lead.contactMethod}` as MessageKey)}
-                {lead.contactOther ? ` . ${lead.contactOther}` : ""}
+                {baseOf(lead.contactMethod) === "UNKNOWN" ? (
+                  <span className="text-[color:var(--color-warning)]">{t("leads.stillToAsk")}</span>
+                ) : (
+                  <>
+                    {t(`leads.contactBy.${lead.contactMethod}` as MessageKey)}
+                    {lead.contactOther ? ` . ${lead.contactOther}` : ""}
+                  </>
+                )}
               </Line>
             ) : (
               /* An older lead: the one Came from it was given, until somebody answers the two questions. */
@@ -361,7 +368,9 @@ export default async function LeadPage({
               </Line>
             )}
             <Line label={t("leads.whereFound")}>
-              {lead.foundUs ? (
+              {lead.foundUs && baseOf(lead.foundUs) === "UNKNOWN" ? (
+                <span className="text-[color:var(--color-warning)]">{t("leads.stillToAsk")}</span>
+              ) : lead.foundUs ? (
                 <>
                   {t(`leads.foundUsBy.${lead.foundUs}` as MessageKey)}
                   {lead.foundUsOther ? ` . ${lead.foundUsOther}` : ""}
