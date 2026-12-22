@@ -1668,7 +1668,7 @@ export const dictionaries = {
     "said.undone": "Put back",
     "said.nothingToUndo": "There is nothing left to undo",
     "said.undo": "Undo",
-    "login.side": "Every apartment, every buyer, every payment, in one place.",
+    "login.side": "Every apartment, every buyer, every payment, in one place.1",
     "login.sideNote": "Larnaca, and the developments One Eleven builds there.",
     "login.hint": "Use the address the office gave you.",
     "gap.title": "The database is behind the code",
