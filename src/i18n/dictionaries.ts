@@ -1667,7 +1667,7 @@ export const dictionaries = {
     "said.notSaved": "That could not be saved. The server log says why.",
     "said.undone": "Put back",
     "said.nothingToUndo": "There is nothing left to undo",
-    "said.undo": "Undo",
+    "said.undo": "Undo1",
     "login.side": "Every apartment, every buyer, every payment, in one place.1",
     "login.sideNote": "Larnaca, and the developments One Eleven builds there.",
     "login.hint": "Use the address the office gave you.",
