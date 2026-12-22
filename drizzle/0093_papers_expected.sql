@@ -4,7 +4,7 @@ ALTER TABLE "expenses" ADD COLUMN IF NOT EXISTS "papers_expected" text DEFAULT '
 ALTER TABLE "expenses" ADD COLUMN IF NOT EXISTS "no_papers_reason" text;
 --> statement-breakpoint
 -- A salary has neither an invoice nor a receipt, as before; now said on the invoice itself.
-UPDATE "expenses" SET "papers_expected" = 'NONE', "no_papers_reason" = 'Salary' WHERE "category" = 'SALARY' AND "direction" = 'IN';
+UPDATE "expenses" SET "papers_expected" = 'NONE', "no_papers_reason" = 'Salary' WHERE "category"::text = 'SALARY' AND "direction"::text = 'IN';
 --> statement-breakpoint
 -- Their receipts for a payment, as many as there are, each a file of its own.
 ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "expense_payment_id" text;
